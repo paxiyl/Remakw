@@ -66,7 +66,7 @@ extends EvidenceModule {
         } else if (e.type == 0) {
             this.state.placementTick(i, this.number("click_speed"));
         } else if (e.type == 1) {
-            this.state.release(i, (float)e.elapsedSeconds, this.omega());
+            this.state.release(i, (float)e.elapsedSeconds, this.omega() * this.state.speedScale());
         } else if (e.type == 18) {
             this.state.update(i, this.settings(), RecoveredRandom.SHARED, RecoveredRandom.now());
         }
@@ -112,6 +112,9 @@ extends EvidenceModule {
         private float originYaw;
         private float originPitch;
         /** Rotation step computed on the last client tick that has not been handed to the camera yet. */
+        private Vec3 aimPoint;
+        private boolean pointValid;
+        private float speedScale = 1.0f;
         private boolean haveTarget;
         private float targetYaw;
         private float targetPitch;
@@ -300,6 +303,34 @@ extends EvidenceModule {
             return true;
         }
 
+        /**
+         * Where the player will be in {@code ticks} ticks if nothing touches the motion: vanilla air physics (horizontal
+         * drag 0.91, gravity 0.08 with 0.98 drag). Returns the displacement {x, y, z}.
+         */
+        public static double[] predict(double[] velocity, int ticks) {
+            double x = 0.0;
+            double y = 0.0;
+            double z = 0.0;
+            double vx = velocity[0];
+            double vy = velocity[1];
+            double vz = velocity[2];
+            for (int t = 0; t < ticks; ++t) {
+                x += vx;
+                y += vy;
+                z += vz;
+                vx *= 0.91;
+                vz *= 0.91;
+                vy = (vy - 0.08) * 0.98;
+            }
+            return new double[]{x, y, z};
+        }
+
+        /** How far ahead to plan, in ticks: the faster the player travels, the further the placement plan reaches. */
+        public static int lead(double[] velocity) {
+            double horizontal = Math.hypot(velocity[0], velocity[2]);
+            return (int) Math.max(2L, Math.min(5L, Math.round(1.5 + horizontal * 9.0)));
+        }
+
         /** Where the camera should look right now (absolute angles); null while nothing should move it. */
         private void aimAt(float yaw, float pitch) {
             this.haveTarget = true;
@@ -312,6 +343,10 @@ extends EvidenceModule {
          * once per tick but never applied as a step, so placing the next block only bends the path of a move that is
          * already under way. A tiny dead zone keeps the view still when it is already on the spot.
          */
+        public float speedScale() {
+            return this.speedScale;
+        }
+
         public void release(PlacementFrame i, float elapsed, float omega) {
             if (!i.ready()) {
                 this.aim.reset();
@@ -360,7 +395,14 @@ extends EvidenceModule {
                 } else {
                     boolean found;
                     boolean doSearch;
-                    AxisAlignedBB box = i.box();
+                    // Plan for where the player will be, not where he is: the whole clutch becomes one sweep of the
+                    // camera along the direction of travel instead of a new target for every block.
+                    double[] motion = i.velocity();
+                    double[] ahead = State.predict(motion, State.lead(motion));
+                    double reach = Math.sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
+                    double cap = reach > 4.0 ? 4.0 / reach : 1.0;
+                    AxisAlignedBB box = i.box().func_72317_d(ahead[0] * cap, ahead[1] * cap, ahead[2] * cap);
+                    this.speedScale = (float)Math.max(0.8, Math.min(1.6, 0.8 + Math.hypot(motion[0], motion[2]) * 3.0));
                     Vec3 eye = i.eye();
                     float yaw = i.yaw() + i.offsetYaw();
                     float pitch = i.pitch() + i.offsetPitch();
@@ -399,6 +441,7 @@ extends EvidenceModule {
                         }
                     }
                     if (!this.placement) {
+                        this.pointValid = false;
                         if (this.snapDelay > 0) {
                             --this.snapDelay;
                             this.snapRemaining = RecoveredMath.truncateInt(s.snapDuration);
@@ -431,15 +474,16 @@ extends EvidenceModule {
                                 }
                             }
                         } else {
-                            Vec3 direction = PlacementGeometry.direction(i.yaw(), i.pitch());
-                            double extent = State.d(1401064);
-                            Vec3 collision = new Vec3(extent * direction.field_72450_a, extent * direction.field_72448_b, extent * direction.field_72449_c);
-                            double[] query = new double[]{(double)this.x + State.d(1401072), (double)this.y + State.d(1401080), (double)this.z + State.d(1401088), (double)this.x + State.d(1401096), (double)this.y + 1.0, (double)this.z + State.d(1401056)};
-                            Vec3 hit = PlacementGeometry.rayPoint(query, eye, collision);
-                            if (hit == null || !(hit.field_72448_b < (double)this.y + State.d(1401104))) {
-                                float[] desired = RotationMath.angles(eye, this.selected);
-                                this.aimAt(desired[0], desired[1]);
+                            // The aim point glides along the line of blocks instead of jumping to each new support face, and the
+                            // camera keeps moving while blocks go down (no stop at every placement).
+                            if (!this.pointValid) {
+                                this.aimPoint = this.selected;
+                                this.pointValid = true;
+                            } else {
+                                this.aimPoint = new Vec3(this.aimPoint.field_72450_a + (this.selected.field_72450_a - this.aimPoint.field_72450_a) * 0.5, this.aimPoint.field_72448_b + (this.selected.field_72448_b - this.aimPoint.field_72448_b) * 0.5, this.aimPoint.field_72449_c + (this.selected.field_72449_c - this.aimPoint.field_72449_c) * 0.5);
                             }
+                            float[] desired = RotationMath.angles(eye, this.aimPoint);
+                            this.aimAt(desired[0], desired[1]);
                         }
                     }
                 }
@@ -462,6 +506,8 @@ extends EvidenceModule {
             this.selected = new Vec3(0.0, 0.0, 0.0);
             this.jumpAccumulator = 0.0;
             this.haveTarget = false;
+            this.pointValid = false;
+            this.speedScale = 1.0f;
             this.aim.reset();
             this.hasOrigin = false;
         }
