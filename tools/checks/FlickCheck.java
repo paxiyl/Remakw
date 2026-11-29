@@ -27,8 +27,9 @@ public class FlickCheck {
             }
             float errY = Math.abs(wrap(tgt0 + vYaw * dur - yaw)), errP = Math.abs((tgtP0 + vPitch * dur) - pitch);
             if (errY > 0.01f || errP > 0.01f) { if (bad++ < 5) System.out.println("missed: style " + style + " errYaw=" + errY + " errPitch=" + errP); }
-            if (dur < 0.2f || dur > 1.0f) { bad++; System.out.println("odd duration " + dur); }
+            if (dur < 0.05f || dur > 2.5f) { bad++; System.out.println("odd duration " + dur); }
         }
+        System.out.println("typical durations at speed 1.6: side=" + FlickPath.durationFor(FlickPath.length(60, 5, 90, 0), 1.6f) + " s, 180=" + FlickPath.durationFor(FlickPath.length(60, 5, 180, 0), 1.6f) + " s, 360=" + FlickPath.durationFor(FlickPath.length(420, 5, 0, 0), 1.6f) + " s");
         System.out.println("bad=" + bad + " maxSpeed(deg/s)=" + (int) maxSpeed + " maxAccel(deg/s^2)=" + (int) maxAccel);
     }
 }

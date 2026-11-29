@@ -115,7 +115,7 @@ extends EvidenceModule {
         private boolean haveTarget;
         private float targetYaw;
         private float targetPitch;
-        private final AimSpring spring = new AimSpring();
+        private final HumanAim aim = new HumanAim();
         private final RecoveredRandom.Smooth inward = new RecoveredRandom.Smooth();
         private final RecoveredRandom.Smooth jitterX = new RecoveredRandom.Smooth();
         private final RecoveredRandom.Smooth jitterZ = new RecoveredRandom.Smooth();
@@ -308,33 +308,28 @@ extends EvidenceModule {
         }
 
         /**
-         * Once per rendered frame: a critically damped spring glides the camera to the current target. The target is
-         * decided once per tick but never applied as a step, so placing the next block only bends the path of a move
-         * that is already under way instead of snapping the view to a new point. A tiny dead zone keeps the view still
-         * when it is already on the spot.
+         * Once per rendered frame: {@link HumanAim} moves the camera toward the current target. The target is decided
+         * once per tick but never applied as a step, so placing the next block only bends the path of a move that is
+         * already under way. A tiny dead zone keeps the view still when it is already on the spot.
          */
         public void release(PlacementFrame i, float elapsed, float omega) {
             if (!i.ready()) {
-                this.spring.reset();
+                this.aim.reset();
                 return;
             }
             float dt = Math.max(0.0f, Math.min(elapsed, 0.05f));
             if (!this.haveTarget) {
-                if (Math.abs(this.spring.speedYaw()) + Math.abs(this.spring.speedPitch()) > 1.0f) {
-                    float[] glide = this.spring.step(0.0f, 0.0f, omega, dt); // let the last move die out smoothly
-                    i.publish(glide[0], glide[1]);
-                } else {
-                    this.spring.reset();
-                }
+                float[] glide = this.aim.coast(omega, dt); // let the last move die out smoothly
+                i.publish(glide[0], glide[1]);
                 return;
             }
-            float errYaw = RotationMath.wrap(this.targetYaw - (i.yaw() + i.offsetYaw()));
-            float errPitch = this.targetPitch - (i.pitch() + i.offsetPitch());
-            if (Math.abs(errYaw) < 0.35f && Math.abs(errPitch) < 0.35f && Math.abs(this.spring.speedYaw()) + Math.abs(this.spring.speedPitch()) < 3.0f) {
-                this.spring.reset();
+            float curYaw = i.yaw() + i.offsetYaw();
+            float curPitch = i.pitch() + i.offsetPitch();
+            if (Math.abs(RotationMath.wrap(this.targetYaw - curYaw)) < 0.3f && Math.abs(this.targetPitch - curPitch) < 0.3f && !this.aim.moving()) {
+                this.aim.reset();
                 return;
             }
-            float[] move = this.spring.step(errYaw, errPitch, omega, dt);
+            float[] move = this.aim.step(curYaw, curPitch, this.targetYaw, this.targetPitch, omega, dt, RecoveredRandom.SHARED.interval(0.0f, 1.0f));
             i.publish(move[0], move[1]);
         }
 
@@ -467,7 +462,7 @@ extends EvidenceModule {
             this.selected = new Vec3(0.0, 0.0, 0.0);
             this.jumpAccumulator = 0.0;
             this.haveTarget = false;
-            this.spring.reset();
+            this.aim.reset();
             this.hasOrigin = false;
         }
     }

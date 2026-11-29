@@ -76,3 +76,7 @@ Found by compiling against real SRG-named 1.8.9 and by fuzzing/round-tripping th
 
 ## Hotfix: GUI crash on open
 - The `Smart` Hit Select layout put `iframe_guard` before `require_weapon` while the other two layouts put it after, which made the recovered UI order contradictory (`IllegalStateException: Contradictory recovered UI order Hit Select`, thrown when the GUI class loads). The layout now keeps `iframe_guard` last. New check `tools/checks/UiOrderCheck` loads the layout tables, it reproduces the crash against the old data.
+
+## Combat pass 6
+- **Auto Style is faster**: flick duration `0.14 s + degrees/1700` (was `0.22 s + degrees/1100`), closed-loop lock gain 32/s over at most 0.12 s, `Flick speed` default 1.3 (range 0.5-3.0). At default a side flick takes about 0.2 s and a 360 about 0.3 s.
+- **Clutch camera uses `HumanAim`** instead of the plain spring: a reaction delay (0.05-0.11 s) before a move from rest, a first-order filter on the aim target (speed starts at zero with zero acceleration, so the speed is a bell, not an exponential), a slightly underdamped spring (tiny overshoot that settles back), pitch a little slower than yaw so the path curves, and aim-point jitter under one degree is held back from the camera. Default move: starts after 0.08 s, 90 % of a 30 degree turn after 0.35 s, settled after 0.44 s, peak 150 deg/s. `tools/checks/HumanAimCheck` covers overshoot, smooth start, early peak, retarget continuity and jitter hold.

@@ -45,10 +45,10 @@ public final class FlickPath {
         return Math.abs(travelYaw) + 2.0f * Math.abs(amplitudeYaw) + Math.abs(travelPitch) + 2.0f * Math.abs(amplitudePitch);
     }
 
-    /** Seconds for a flick of {@code degrees}: short flicks are quick, a 360 takes about half a second. */
+    /** Seconds for a flick of {@code degrees} at speed 1: a side flick takes about 0.3 s, a full 360 about 0.45 s. */
     public static float durationFor(float degrees, float speed) {
-        float seconds = 0.22f + degrees / 1100.0f;
-        seconds = Math.max(0.25f, Math.min(0.9f, seconds));
+        float seconds = 0.14f + degrees / 1700.0f;
+        seconds = Math.max(0.16f, Math.min(0.6f, seconds));
         return seconds / Math.max(0.25f, speed);
     }
 }

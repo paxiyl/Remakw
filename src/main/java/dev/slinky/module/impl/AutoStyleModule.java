@@ -72,7 +72,7 @@ public final class AutoStyleModule extends ScriptCardModule {
         this.vertical = this.add(new BooleanSetting("vertical", "Up / down flick", true));
         this.half = this.add(new BooleanSetting("half", "180 flick", true));
         this.spin = this.add(new BooleanSetting("spin", "360 spin", true));
-        this.speed = this.add(new NumberSetting("speed", "Flick speed", 1.0, 0.5, 2.0, 0.1));
+        this.speed = this.add(new NumberSetting("speed", "Flick speed", 1.3, 0.5, 3.0, 0.1));
         this.controls.add(new RecoveredUiLayout.Control(null, this.side));
         this.controls.add(new RecoveredUiLayout.Control(null, this.vertical));
         this.controls.add(new RecoveredUiLayout.Control(null, this.half));
@@ -313,9 +313,9 @@ public final class AutoStyleModule extends ScriptCardModule {
         float errYaw = RotationMath.wrap(live[0] - curYaw);
         float errPitch = live[1] - curPitch;
         this.lockTime += dt;
-        float k = Math.min(1.0f, dt * 18.0f);
+        float k = Math.min(1.0f, dt * 32.0f);
         RotationService.add(errYaw * k, errPitch * k);
-        if (this.lockTime > 0.18f || (Math.abs(errYaw) < 0.25f && Math.abs(errPitch) < 0.25f)) {
+        if (this.lockTime > 0.12f || (Math.abs(errYaw) < 0.25f && Math.abs(errPitch) < 0.25f)) {
             this.finish((int) RecoveredRandom.SHARED.interval(0.0f, 10.0f));
         }
     }
