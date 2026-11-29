@@ -1,0 +1,320 @@
+package dev.slinky.module.impl;
+
+import dev.slinky.client.ClientContext;
+import dev.slinky.client.SemanticEvent;
+import dev.slinky.client.StatusText;
+import dev.slinky.client.action.ActionAccess;
+import dev.slinky.client.hook.GameHooks;
+import dev.slinky.client.numeric.DoubleNumeric;
+import dev.slinky.client.rotation.RecoveredRandom;
+import dev.slinky.module.EvidenceModule;
+import dev.slinky.module.ModuleCategory;
+import dev.slinky.module.impl.WeaponsModule;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.BlockPos;
+import net.minecraft.world.IBlockAccess;
+
+public strictfp final class HitSelectModule
+extends EvidenceModule {
+    private final State state = new State();
+    private final WeaponsModule weapons;
+
+    public HitSelectModule(WeaponsModule weapons) {
+        super("hitselect", "Hit Select", ModuleCategory.COMBAT);
+        this.weapons = weapons;
+    }
+
+    private Input input(final ClientContext c) {
+        return new Input(){
+
+            @Override
+            public boolean ready() {
+                return c.inputReady();
+            }
+
+            @Override
+            public int hurt() {
+                return c.player().field_70737_aN;
+            }
+
+            @Override
+            public boolean sprint() {
+                return c.player().func_70051_ag();
+            }
+
+            @Override
+            public boolean weapon() {
+                return HitSelectModule.this.weapons.isWeapon((EntityPlayer)c.player());
+            }
+
+            @Override
+            public int hitKind() {
+                return ActionAccess.hitKind(c.minecraft().field_71476_x);
+            }
+
+            @Override
+            public boolean hasHit() {
+                return c.minecraft().field_71476_x != null;
+            }
+
+            @Override
+            public boolean hitEntity() {
+                return c.minecraft().field_71476_x != null && c.minecraft().field_71476_x.field_72308_g != null;
+            }
+
+            @Override
+            public boolean ground() {
+                return c.player().field_70122_E;
+            }
+
+            @Override
+            public double vertical() {
+                return c.player().field_70181_x;
+            }
+
+            @Override
+            public float fallDistance() {
+                return c.player().field_70143_R;
+            }
+
+            @Override
+            public boolean feetAir() {
+                return ActionAccess.registeredAir((IBlockAccess)c.world(), new BlockPos(DoubleNumeric.floor(c.player().field_70165_t), DoubleNumeric.floor(c.player().field_70163_u), DoubleNumeric.floor(c.player().field_70161_v)));
+            }
+
+            @Override
+            public boolean using() {
+                return c.player().func_71039_bw();
+            }
+
+            @Override
+            public void swing() {
+                GameHooks.baseSwing(c.player());
+            }
+
+            @Override
+            public boolean target() {
+                return GameHooks.target() != null;
+            }
+
+            @Override
+            public int targetId() {
+                return GameHooks.target().func_145782_y();
+            }
+
+            @Override
+            public int targetHurt() {
+                return GameHooks.target().field_70737_aN;
+            }
+
+            @Override
+            public int ticks() {
+                return c.player().field_70173_aa;
+            }
+
+            @Override
+            public int attackerTime() {
+                return c.player().func_142013_aG();
+            }
+        };
+    }
+
+    @Override
+    public boolean listens(int type) {
+        return type == 0 || type == 14 || type == 17 || type == 26;
+    }
+
+    @Override
+    public void onEvent(ClientContext c, SemanticEvent e) {
+        if (e.type == 26) {
+            this.state.clear();
+        } else if (!c.ready()) {
+            this.state.clear();
+        } else {
+            Input i = this.input(c);
+            if (e.type == 0) {
+                this.state.tick(i);
+            } else if (e.type == 17) {
+                this.state.history(i, this.flag("use_server_time"));
+            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), RecoveredRandom.SHARED)) {
+                e.cancelled = true;
+            }
+        }
+    }
+
+    @Override
+    protected void onDisable(ClientContext c) {
+        this.state.clear();
+    }
+
+    @Override
+    public void onWorldUnload(ClientContext c) {
+        this.state.clear();
+    }
+
+    @Override
+    public String statusText() {
+        if (!this.findSetting("mode").isConfigured()) {
+            return null;
+        }
+        int index = this.choice("mode");
+        return StatusText.label(this.getName(), index);
+    }
+
+    public strictfp static final class State {
+        public int unhurt;
+        public int targetHistory;
+        public int consecutive;
+        public int previousTarget;
+        public boolean ready;
+        public boolean cancel;
+        public boolean newHurtWindow;
+
+        public void tick(Input i) {
+            this.ready = false;
+            this.unhurt = i.ready() && i.hurt() == 0 ? this.unhurt + 1 : 0;
+        }
+
+        public void history(Input i, boolean server) {
+            if (!server) {
+                int id;
+                int n = id = i.target() ? i.targetId() : 0;
+                if (id == this.previousTarget) {
+                    if (Integer.compareUnsigned(++this.targetHistory, 10) < 0) {
+                        return;
+                    }
+                } else {
+                    this.previousTarget = id;
+                    this.targetHistory = 1001;
+                }
+                if (i.ticks() == i.attackerTime()) {
+                    this.targetHistory = 0;
+                }
+            } else if (i.target() && i.targetHurt() == 10) {
+                this.targetHistory = 0;
+                this.newHurtWindow = true;
+            } else {
+                ++this.targetHistory;
+            }
+        }
+
+        private static int rounded(float value, RecoveredRandom r) {
+            long whole = !Double.isNaN(value) && !((double)value >= 9.223372036854776E18) && !((double)value < -9.223372036854776E18) ? (long)value : Long.MIN_VALUE;
+            float fraction = value - (float)Integer.toUnsignedLong((int)whole);
+            return (int)whole + (r.chance(fraction) ? 1 : 0);
+        }
+
+        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, RecoveredRandom r) {
+            if (!this.ready) {
+                boolean decision;
+                if (!(requireSprint && !i.sprint() || requireWeapon && !i.weapon() || i.hitKind() == 1)) {
+                    if (i.hasHit() && i.hitKind() == 0 && r.chance(airRate)) {
+                        decision = true;
+                    } else {
+                        int threshold = State.rounded(pause, r);
+                        boolean ground = i.ground();
+                        boolean rising = (!ground || i.vertical() > 0.0) && reducing;
+                        boolean missing = i.hitKind() != 2 || !i.hitEntity();
+                        boolean early = false;
+                        decision = false;
+                        if (mode == 0) {
+                            if (rising) {
+                                early = true;
+                            } else {
+                                if (Integer.compareUnsigned(this.targetHistory, 15) < 0) {
+                                    this.consecutive = 0;
+                                } else if (!missing && Integer.compareUnsigned(++this.consecutive, State.rounded(waitDamage, r)) <= 0) {
+                                    decision = true;
+                                    early = true;
+                                }
+                                if (!early) {
+                                    if (Integer.compareUnsigned(this.unhurt, 9) <= 0) {
+                                        threshold += State.rounded(trades, r);
+                                    }
+                                    if (this.newHurtWindow) {
+                                        this.newHurtWindow = false;
+                                        early = true;
+                                    }
+                                }
+                            }
+                        } else if (mode == 1) {
+                            boolean descending;
+                            boolean window = Integer.compareUnsigned(this.targetHistory - 9, -7) < 0 || server;
+                            boolean bl = descending = !ground && i.fallDistance() > 0.0f;
+                            if (!(descending && window || rising && (!window || allowReduce) || !i.feetAir())) {
+                                if (!(ground || descending || requireDamage && i.hurt() == 0)) {
+                                    decision = true;
+                                    early = true;
+                                }
+                            } else {
+                                early = true;
+                            }
+                        } else {
+                            early = true;
+                        }
+                        if (!early) {
+                            decision = Integer.compareUnsigned(threshold, this.targetHistory + 1) > 0 && r.chance(combatRate);
+                        }
+                    }
+                } else {
+                    decision = false;
+                }
+                this.cancel = decision;
+                this.ready = true;
+            }
+            if (this.cancel && fakeSwing && !i.using()) {
+                i.swing();
+            }
+            return this.cancel;
+        }
+
+        public void clear() {
+            this.previousTarget = 0;
+            this.consecutive = 0;
+            this.targetHistory = 0;
+            this.unhurt = 0;
+            this.newHurtWindow = false;
+            this.cancel = false;
+            this.ready = false;
+        }
+    }
+
+    public static interface Input {
+        public boolean ready();
+
+        public int hurt();
+
+        public boolean sprint();
+
+        public boolean weapon();
+
+        public boolean hasHit();
+
+        public int hitKind();
+
+        public boolean hitEntity();
+
+        public boolean ground();
+
+        public double vertical();
+
+        public float fallDistance();
+
+        public boolean feetAir();
+
+        public boolean using();
+
+        public void swing();
+
+        public int targetId();
+
+        public int targetHurt();
+
+        public boolean target();
+
+        public int ticks();
+
+        public int attackerTime();
+    }
+}
+

@@ -1,0 +1,9 @@
+Bundled ecj compiler (for runtimes without a JDK, e.g. mobile launchers)
+
+1. Download ecj-3.26.0.jar (Java 8 compatible) from
+   https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.26.0/ecj-3.26.0.jar
+   (use a newer ecj only if the game runs on Java 11 or newer).
+2. Save it in THIS folder as:  ecj.jar
+   i.e. src/main/resources/dev/slinky/script/ecj.jar
+3. Rebuild the client. The jar travels inside the client; on first "Load scripts" it is
+   unpacked to <slinky dir>/lib/ecj-bundled.jar and used automatically whenever no JDK is found.
