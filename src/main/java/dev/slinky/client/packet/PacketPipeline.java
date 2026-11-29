@@ -120,7 +120,7 @@ implements Runnable {
             if (mode == 2) {
                 queue.removeFirst();
                 PacketPipeline.discard(entry.packet, entry.promise);
-                return;
+                continue;
             }
             if (out) {
                 entry.context.write(entry.packet, entry.promise);

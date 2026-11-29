@@ -155,8 +155,7 @@ public final class ScaffoldModule extends ScriptCardModule {
             return;
         }
         if (this.cooldown > 0) {
-            --this.cooldown;
-            return;
+            return; // counted down once per client tick in update(); this event runs every rendered frame
         }
         MovingObjectPosition hit = frame.hit();
         if (hit == null || hit.field_72313_a != MovingObjectPosition.MovingObjectType.BLOCK) {
@@ -173,6 +172,9 @@ public final class ScaffoldModule extends ScriptCardModule {
     /** Event 18: choose where to place and rotate toward it. */
     private void update(ClientContext c, PlacementFrame frame) {
         this.armed = false;
+        if (this.cooldown > 0) {
+            --this.cooldown;
+        }
         if (!frame.ready() || frame.mounted()) {
             this.releaseJump(c);
             return;

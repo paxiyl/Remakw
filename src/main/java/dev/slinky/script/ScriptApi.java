@@ -4243,7 +4243,7 @@ implements Defaults {
             if (property == null) {
                 return null;
             }
-            return new String(Base64.getDecoder().decode(property.getValue().getBytes(StandardCharsets.UTF_8)));
+            return new String(Base64.getDecoder().decode(property.getValue().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
         }
 
         public String getDisplayName() {

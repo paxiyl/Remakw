@@ -2,7 +2,9 @@ package dev.slinky.script;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
@@ -240,8 +242,7 @@ public final class ScriptManager {
         StringBuilder stringBuilder = new StringBuilder();
         boolean encrypted = false;
         String trailer = null;
-        try {
-            BufferedReader reader = new BufferedReader(new FileReader(file));
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
             List<String> lines = new ArrayList<String>();
             String line;
             while ((line = reader.readLine()) != null) {
@@ -263,7 +264,6 @@ public final class ScriptManager {
             for (String s : lines) {
                 stringBuilder.append(s).append('\n');
             }
-            reader.close();
         } catch (Exception exception) {
         }
         if (stringBuilder.length() == 0) {

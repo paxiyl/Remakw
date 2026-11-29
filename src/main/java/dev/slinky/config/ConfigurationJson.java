@@ -27,7 +27,7 @@ public final class ConfigurationJson {
     public static JsonElement parseValue(byte[] bytes) throws IOException {
         JsonElement var3;
         RecoveredJsonRuntime.Context context = new RecoveredJsonJvmServices().context();
-        RecoveredJsonRuntime.Node root = RecoveredJsonParser.parse_4da70(bytes, context);
+        RecoveredJsonRuntime.Node root = RecoveredJsonParser.parse_4da70(ConfigurationJson.terminated(bytes), context);
         if (root == null) {
             throw new IOException("Invalid configuration bytes at " + context.errorOffset);
         }
@@ -38,6 +38,19 @@ public final class ConfigurationJson {
             RecoveredJsonRuntime.deleteTree_4d240(root, context);
         }
         return var3;
+    }
+
+    /** The recovered parser reads C strings: callers holding plain byte arrays (import from clipboard or file) get a NUL appended. */
+    private static byte[] terminated(byte[] bytes) {
+        if (bytes == null) {
+            return null;
+        }
+        for (byte b : bytes) {
+            if (b == 0) {
+                return bytes;
+            }
+        }
+        return java.util.Arrays.copyOf(bytes, bytes.length + 1);
     }
 
     private static JsonElement value(RecoveredJsonRuntime.Node node) {
