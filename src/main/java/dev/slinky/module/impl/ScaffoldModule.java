@@ -39,12 +39,12 @@ public final class ScaffoldModule extends ScriptCardModule {
     private static final int MODE_TELLY = 2;
 
     private static final double REACH = 4.5;
-    private static final EnumFacing[] SUPPORT_FACES = {EnumFacing.DOWN, EnumFacing.NORTH, EnumFacing.SOUTH, EnumFacing.WEST, EnumFacing.EAST};
+    static final EnumFacing[] SUPPORT_FACES = {EnumFacing.DOWN, EnumFacing.NORTH, EnumFacing.SOUTH, EnumFacing.WEST, EnumFacing.EAST};
 
     /** Block ids that can be built over (air, liquids, replaceable plants). */
-    private static final int[] REPLACEABLE = {0, 8, 9, 10, 11, 31, 32, 51, 106};
+    static final int[] REPLACEABLE = {0, 8, 9, 10, 11, 31, 32, 51, 106};
     /** Replaceable ids plus decoration that cannot be clicked as a support block. */
-    private static final int[] NOT_SUPPORT = {6, 27, 28, 37, 38, 39, 40, 50, 55, 59, 63, 65, 66, 68, 69, 70, 72, 75, 76, 77, 83, 90, 104, 105, 115, 131, 132, 141, 142, 143, 171, 175};
+    static final int[] NOT_SUPPORT = {6, 27, 28, 37, 38, 39, 40, 50, 55, 59, 63, 65, 66, 68, 69, 70, 72, 75, 76, 77, 83, 90, 104, 105, 115, 131, 132, 141, 142, 143, 171, 175};
 
     private final ModuleManager modules;
     private final ChoiceSetting mode;
@@ -338,7 +338,7 @@ public final class ScaffoldModule extends ScriptCardModule {
         return !contains(REPLACEABLE, id) && !contains(NOT_SUPPORT, id);
     }
 
-    private static boolean contains(int[] ids, int id) {
+    static boolean contains(int[] ids, int id) {
         for (int value : ids) {
             if (value == id) {
                 return true;
@@ -347,7 +347,7 @@ public final class ScaffoldModule extends ScriptCardModule {
         return false;
     }
 
-    private static EnumFacing opposite(EnumFacing face) {
+    static EnumFacing opposite(EnumFacing face) {
         for (EnumFacing other : EnumFacing.values()) {
             if (other.func_82601_c() == -face.func_82601_c() && other.func_96559_d() == -face.func_96559_d()
                     && other.func_82599_e() == -face.func_82599_e()) {

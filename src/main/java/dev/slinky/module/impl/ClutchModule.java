@@ -69,10 +69,8 @@ extends EvidenceModule {
             this.state.release(i, (float)e.elapsedSeconds);
         } else if (e.type == 18) {
             this.state.update(i, this.settings(), RecoveredRandom.SHARED, RecoveredRandom.now());
-        } else if (this.state.correctMovement) {
-            e.active = true;
-            e.remapMovement = true;
         }
+        // Event 13 (rotation request) is deliberately not answered: the camera itself turns, nothing is silent.
     }
 
     private void cleanup() {
@@ -105,6 +103,9 @@ extends EvidenceModule {
         public boolean disableLatched;
         public Vec3 selected = new Vec3(0.0, 0.0, 0.0);
         public double jumpAccumulator;
+        private boolean hasOrigin;
+        private float originYaw;
+        private float originPitch;
         /** Rotation step computed on the last client tick that has not been handed to the camera yet. */
         private float spreadYaw;
         private float spreadPitch;
@@ -379,6 +380,11 @@ extends EvidenceModule {
                         }
                         this.placement = i.heldBlock();
                         if (this.placement) {
+                            if (!this.hasOrigin && !i.rotationAvailable()) {
+                                this.hasOrigin = true;
+                                this.originYaw = yaw;
+                                this.originPitch = pitch;
+                            }
                             float high = (float)((double)s.randomization * State.d(1400984) + State.d(1401024));
                             this.snapDelay = RecoveredMath.truncateInt(r.interval(State.f(1401048), high) * s.snapDelay);
                             this.phase = 10;
@@ -391,6 +397,7 @@ extends EvidenceModule {
                             this.snapRemaining = RecoveredMath.truncateInt(s.snapDuration);
                         } else {
                             if (this.snapRemaining <= 0) {
+                                this.hasOrigin = false;
                                 if (this.disableLatched) {
                                     i.disable();
                                     this.disableLatched = false;
@@ -405,13 +412,16 @@ extends EvidenceModule {
                         if (!this.placement) {
                             if (this.snapDelay <= 0) {
                                 if (this.snapRemaining < 1) {
+                                    this.hasOrigin = false;
                                     if (this.disableLatched) {
                                         i.disable();
                                         this.disableLatched = false;
                                     }
-                                } else if (i.rotationAvailable()) {
-                                    float deltaYaw = RotationMath.wrap(i.storedYaw() - (i.yaw() + i.offsetYaw()));
-                                    float deltaPitch = i.storedPitch() - (i.pitch() + i.offsetPitch());
+                                } else if (this.hasOrigin || i.rotationAvailable()) {
+                                    float homeYaw = this.hasOrigin ? this.originYaw : i.storedYaw();
+                                    float homePitch = this.hasOrigin ? this.originPitch : i.storedPitch();
+                                    float deltaYaw = RotationMath.wrap(homeYaw - (i.yaw() + i.offsetYaw()));
+                                    float deltaPitch = homePitch - (i.pitch() + i.offsetPitch());
                                     float rate = (float)((double)State.f(1401048) / (double)this.snapRemaining);
                                     this.queue(deltaYaw * rate, deltaPitch * rate);
                                 }
@@ -465,6 +475,7 @@ extends EvidenceModule {
             this.spreadYaw = 0.0f;
             this.spreadPitch = 0.0f;
             this.spreadLeft = 0.0f;
+            this.hasOrigin = false;
         }
     }
 

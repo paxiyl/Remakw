@@ -191,11 +191,12 @@ public final class GameHooks {
         if (modules != null && modules.context().ready()) {
             RotationService.beginFrame(modules.context(), 0.0, partialTicks);
             GameHooks.beginTick();
-            // getMouseOver runs once per client tick (Minecraft.runTick) and once per rendered frame, and a
-            // script placing a block can call it again. Event 0 carries tick-based timers (Fast Place,
-            // Hit Select, Fake Lag, Criticals), so it must fire exactly once per tick, not once per call.
+            // getMouseOver runs once per client tick (Minecraft.runTick, partial ticks exactly 1.0, right before the
+            // key bindings are processed), once per rendered frame (partial ticks < 1) and again when a script places
+            // a block. Event 0 carries tick-based timers (Fast Place, Hit Select, Fake Lag, Criticals, Clutch clicks),
+            // so it fires exactly once per tick, from the runTick call, where the crosshair ray is the freshest.
             int tick = modules.context().player().field_70173_aa;
-            if (tick != lastTickEvent) {
+            if (partialTicks == 1.0f && tick != lastTickEvent) {
                 lastTickEvent = tick;
                 modules.dispatch(new SemanticEvent(0));
             }
