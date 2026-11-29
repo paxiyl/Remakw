@@ -6,6 +6,7 @@ import dev.slinky.client.MinecraftFields;
 import dev.slinky.client.SemanticEvent;
 import dev.slinky.client.action.ActionAccess;
 import dev.slinky.client.placement.PlacementFrame;
+import dev.slinky.client.rotation.RecoveredRandom;
 import dev.slinky.module.ModuleManager;
 import dev.slinky.module.RecoveredUiLayout;
 import dev.slinky.script.ScriptCardModule;
@@ -39,10 +40,12 @@ public final class GodPlaceModule extends ScriptCardModule {
     private final BooleanSetting noBottom;
     private final ChoiceSetting select;
     private final NumberSetting lockTime;
+    private final NumberSetting chance;
 
     private EnumFacing lockedFace;
     private int idleTicks;
     private int bridgeHold;
+    private boolean fast = true;
 
     public GodPlaceModule(ModuleManager modules) {
         super("godplace", "God Place", "Places a block every tick while the use key is held, always on the same face.");
@@ -53,11 +56,13 @@ public final class GodPlaceModule extends ScriptCardModule {
         this.noBottom = this.add(new BooleanSetting("nobottom", "Never place on bottom faces", true));
         this.select = this.add(new ChoiceSetting("select", "Select blocks", 0, "Off", "Auto", "Force"));
         this.lockTime = this.add(new NumberSetting("locktime", "Lock time", 12.0, 5.0, 40.0, 1.0));
+        this.chance = this.add(new NumberSetting("chance", "Chance", 100.0, 0.0, 100.0, 5.0));
         this.controls.add(new RecoveredUiLayout.Control(null, this.delay));
         this.controls.add(new RecoveredUiLayout.Control(null, this.lockFace));
         this.controls.add(new RecoveredUiLayout.Control(null, this.noBottom));
         this.controls.add(new RecoveredUiLayout.Control(null, this.select));
         this.controls.add(new RecoveredUiLayout.Control(null, this.lockTime));
+        this.controls.add(new RecoveredUiLayout.Control(null, this.chance));
     }
 
     @Override
@@ -67,6 +72,9 @@ public final class GodPlaceModule extends ScriptCardModule {
 
     @Override
     public String suffix(Setting<?> setting) {
+        if (setting == this.chance) {
+            return "%";
+        }
         return setting == this.delay || setting == this.lockTime ? " ticks" : "";
     }
 
@@ -92,6 +100,7 @@ public final class GodPlaceModule extends ScriptCardModule {
                 this.lockedFace = null;
                 this.idleTicks = 0;
                 this.bridgeHold = 0;
+                this.fast = true; // the first placement of every hold is always sped up
                 return;
             }
             if (this.bridging(c, frame.hit())) {
@@ -108,7 +117,7 @@ public final class GodPlaceModule extends ScriptCardModule {
             if (!frame.heldBlock() && sel > 0) {
                 frame.select(sel == 2, false);
             }
-            if (frame.heldBlock()) {
+            if (frame.heldBlock() && this.fast) {
                 int limit = this.delay.intValue();
                 if (MinecraftFields.rightClickDelay(c.minecraft()) > limit) {
                     MinecraftFields.setRightClickDelay(c.minecraft(), limit);
@@ -132,6 +141,8 @@ public final class GodPlaceModule extends ScriptCardModule {
             }
         } else {
             this.idleTicks = 0;
+            // Chance: rolled after every placement, decides whether the NEXT one skips vanilla's 4 tick wait.
+            this.fast = RecoveredRandom.SHARED.chance(this.chance.floatValue() / 100.0f);
             if (held && locking && this.lockedFace == null && !(this.noBottom.isEnabled() && face == EnumFacing.DOWN)) {
                 this.lockedFace = face;
             }
