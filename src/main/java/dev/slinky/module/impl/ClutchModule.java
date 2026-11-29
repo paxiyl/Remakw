@@ -75,7 +75,7 @@ extends EvidenceModule {
 
     /** Stiffness of the camera spring: Base speed sets it, Acceleration scales it. The view settles in about 4.5 / omega s. */
     private float omega() {
-        return (8.0f + 0.2f * this.number("aim_speed")) * (0.6f + 0.8f * this.number("aim_mult"));
+        return (14.0f + 0.35f * this.number("aim_speed")) * (0.6f + 0.8f * this.number("aim_mult"));
     }
 
     private void cleanup() {
@@ -364,7 +364,7 @@ extends EvidenceModule {
                 this.aim.reset();
                 return;
             }
-            float[] move = this.aim.step(curYaw, curPitch, this.targetYaw, this.targetPitch, omega, dt, RecoveredRandom.SHARED.interval(0.0f, 1.0f));
+            float[] move = this.aim.step(curYaw, curPitch, this.targetYaw, this.targetPitch, omega, dt, RecoveredRandom.SHARED.interval(0.02f, 0.045f));
             i.publish(move[0], move[1]);
         }
 
@@ -395,13 +395,10 @@ extends EvidenceModule {
                 } else {
                     boolean found;
                     boolean doSearch;
-                    // Plan for where the player will be, not where he is: the whole clutch becomes one sweep of the
-                    // camera along the direction of travel instead of a new target for every block.
+                    // Search around where the player IS: the support block has to exist already, a cell ahead of the
+                    // player usually has none next to it, so planning on a predicted position made placing impossible.
                     double[] motion = i.velocity();
-                    double[] ahead = State.predict(motion, State.lead(motion));
-                    double reach = Math.sqrt(ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
-                    double cap = reach > 4.0 ? 4.0 / reach : 1.0;
-                    AxisAlignedBB box = i.box().func_72317_d(ahead[0] * cap, ahead[1] * cap, ahead[2] * cap);
+                    AxisAlignedBB box = i.box();
                     this.speedScale = (float)Math.max(0.8, Math.min(1.6, 0.8 + Math.hypot(motion[0], motion[2]) * 3.0));
                     Vec3 eye = i.eye();
                     float yaw = i.yaw() + i.offsetYaw();
@@ -474,15 +471,7 @@ extends EvidenceModule {
                                 }
                             }
                         } else {
-                            // The aim point glides along the line of blocks instead of jumping to each new support face, and the
-                            // camera keeps moving while blocks go down (no stop at every placement).
-                            if (!this.pointValid) {
-                                this.aimPoint = this.selected;
-                                this.pointValid = true;
-                            } else {
-                                this.aimPoint = new Vec3(this.aimPoint.field_72450_a + (this.selected.field_72450_a - this.aimPoint.field_72450_a) * 0.5, this.aimPoint.field_72448_b + (this.selected.field_72448_b - this.aimPoint.field_72448_b) * 0.5, this.aimPoint.field_72449_c + (this.selected.field_72449_c - this.aimPoint.field_72449_c) * 0.5);
-                            }
-                            float[] desired = RotationMath.angles(eye, this.aimPoint);
+                            float[] desired = RotationMath.angles(eye, this.selected);
                             this.aimAt(desired[0], desired[1]);
                         }
                     }

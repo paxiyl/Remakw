@@ -3,7 +3,7 @@ package dev.slinky.module.impl;
 /**
  * Camera motion for aiming that follows the shape of a real hand movement instead of a mechanical ease.
  *
- * Three things stack: a short reaction delay before a move from rest begins, a first-order filter on the aim target
+ * Three things stack: a short reaction delay (chosen by the caller) before a move from rest begins, a first-order filter on the aim target
  * (so a new target never produces a jump, and speed starts at zero with zero acceleration), and a slightly underdamped
  * spring toward the filtered target. Together the speed is a bell: it rises smoothly, peaks early, and tapers into the
  * target with a tiny overshoot that settles back, like a real mouse move. Pitch is a little slower than yaw, as with a
@@ -59,7 +59,7 @@ public final class HumanAim {
     /**
      * One frame toward a target.
      *
-     * @param reaction random 0..1 that picks the reaction delay of a move that starts from rest (0.05 to 0.11 s)
+     * @param reaction reaction delay in seconds of a move that starts from rest
      * @return degrees to turn the camera this frame: {yaw, pitch}
      */
     public float[] step(float curYaw, float curPitch, float targetYaw, float targetPitch, float omega, float dt, float reaction) {
@@ -68,7 +68,7 @@ public final class HumanAim {
             this.filteredYaw = curYaw;
             this.filteredPitch = curPitch;
             this.holding = false;
-            this.delayLeft = this.moving() ? 0.0f : 0.05f + 0.06f * reaction;
+            this.delayLeft = this.moving() ? 0.0f : Math.max(0.0f, reaction);
         }
         if (!this.holding || Math.abs(wrap(targetYaw - this.heldYaw)) >= HOLD || Math.abs(targetPitch - this.heldPitch) >= HOLD) {
             this.heldYaw = targetYaw;
