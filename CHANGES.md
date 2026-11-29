@@ -47,3 +47,10 @@ Found by compiling against real SRG-named 1.8.9 and by fuzzing/round-tripping th
 
 ## Known, not changed
 - `RecoveredRandom.Gaussian` feeds the polar method with `hypot(x, y)` where the textbook method uses `x*x + y*y`, so the output is not unit-variance. Auto Clicker randomisation was tuned around the recovered behaviour, so it is left as is.
+
+## Combat pass 2
+- **Event 0 is now once per client tick.** `getMouseOver` runs once per tick *and* once per rendered frame (and again when a script places a block), and every module that listens to event 0 counts in ticks. Fast Place (`20 / max_cps` ticks per click), Clutch click speed, Fake Lag pulses, Criticals' chance roll and Hit Select's calm-tick counter all ran at frame rate, so "CPS" depended on FPS. `GameHooks.beginRay` now dispatches event 0 only when `ticksExisted` changed.
+- **Hit Select**: the "solid block above" check looked at the feet block, it now looks at head height (`y + eyeHeight`), matching the reference `Select.java`; in local-time mode an early `return` skipped the "I just attacked" reset for ten ticks after every attack, so a second attack inside that window never restarted the counter.
+- **Aim Assist, Combo aim** (new, native): `Combo aim` + `Combo hits` (1-10, default 3). After that many consecutive landed hits ("landed" = the victim's hurt time rose within 10 ticks of the click) the *Mouse pressed* condition is waived; the moment you take damage the combo resets and the condition applies again. Replaces the `ComboAimAssist.java` script idea, no script or patch needed. Rows added to MetadataCatalog / ModuleUi / WidgetMetadata / InitialSettings.
+- **Clutch**: aim steps were decided per tick and applied in one frame (a 20 Hz stair step). The step is now queued and released to the camera evenly across the frames of that tick.
+- `tools/package.sh` builds `build/Slinky-Remake.jar` (Java 8 class files). `tools/compile.sh` now compiles with `--release 8`.

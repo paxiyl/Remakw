@@ -81,6 +81,15 @@
       "setting_rva": "0x2e90e0",
       "label": "Mouse pressed"
     },
+    "combo_aim": {
+      "setting_rva": "0x0",
+      "label": "Combo aim"
+    },
+    "combo_threshold": {
+      "setting_rva": "0x0",
+      "label": "Combo hits",
+      "format": "%0.0f hits"
+    },
     "require_mouse_moved": {
       "setting_rva": "0x2e8fb0",
       "label": "Mouse moved"

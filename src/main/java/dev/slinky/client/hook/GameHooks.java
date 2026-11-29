@@ -33,6 +33,7 @@ public final class GameHooks {
     private static final TargetCombatStatus combat;
     private static boolean uiDrawn;
     private static boolean baseSwing;
+    private static int lastTickEvent = -1;
 
     private GameHooks() {
     }
@@ -190,7 +191,14 @@ public final class GameHooks {
         if (modules != null && modules.context().ready()) {
             RotationService.beginFrame(modules.context(), 0.0, partialTicks);
             GameHooks.beginTick();
-            modules.dispatch(new SemanticEvent(0));
+            // getMouseOver runs once per client tick (Minecraft.runTick) and once per rendered frame, and a
+            // script placing a block can call it again. Event 0 carries tick-based timers (Fast Place,
+            // Hit Select, Fake Lag, Criticals), so it must fire exactly once per tick, not once per call.
+            int tick = modules.context().player().field_70173_aa;
+            if (tick != lastTickEvent) {
+                lastTickEvent = tick;
+                modules.dispatch(new SemanticEvent(0));
+            }
             if (GameHooks.modules.context().minecraft().field_71415_G) {
                 ray = new SemanticEvent(8);
                 GameHooks.ray.distance = 3.0;
@@ -306,6 +314,7 @@ public final class GameHooks {
      */
     public static void clear() {
         ray = null;
+        lastTickEvent = -1;
         combat.clear();
         previousDisplaySeconds = 0.0;
         try {

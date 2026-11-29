@@ -66,6 +66,12 @@
               "key": "require_mouse_pressed"
             },
             {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
               "key": "require_mouse_moved"
             },
             {
@@ -140,6 +146,12 @@
               "key": "require_mouse_pressed"
             },
             {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
               "key": "require_mouse_moved"
             },
             {
@@ -212,6 +224,12 @@
             },
             {
               "key": "require_mouse_pressed"
+            },
+            {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
             },
             {
               "key": "require_mouse_moved"
@@ -288,6 +306,12 @@
               "key": "require_mouse_pressed"
             },
             {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
               "key": "require_mouse_moved"
             },
             {
@@ -359,6 +383,12 @@
               "key": "require_mouse_pressed"
             },
             {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
               "key": "require_mouse_moved"
             },
             {
@@ -428,6 +458,12 @@
             },
             {
               "key": "require_mouse_pressed"
+            },
+            {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
             },
             {
               "key": "require_mouse_moved"
@@ -507,6 +543,12 @@
               "key": "require_mouse_pressed"
             },
             {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
               "key": "require_mouse_moved"
             },
             {
@@ -582,6 +624,12 @@
             },
             {
               "key": "require_mouse_pressed"
+            },
+            {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
             },
             {
               "key": "require_mouse_moved"

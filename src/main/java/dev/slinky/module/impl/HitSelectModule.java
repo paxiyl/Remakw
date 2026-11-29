@@ -78,8 +78,8 @@ extends EvidenceModule {
             }
 
             @Override
-            public boolean feetAir() {
-                return ActionAccess.registeredAir((IBlockAccess)c.world(), new BlockPos(DoubleNumeric.floor(c.player().field_70165_t), DoubleNumeric.floor(c.player().field_70163_u), DoubleNumeric.floor(c.player().field_70161_v)));
+            public boolean feetAir() { // checks the block at head height: a solid block there means the player cannot jump
+                return ActionAccess.registeredAir((IBlockAccess)c.world(), new BlockPos(DoubleNumeric.floor(c.player().field_70165_t), DoubleNumeric.floor(c.player().field_70163_u + (double)c.player().func_70047_e()), DoubleNumeric.floor(c.player().field_70161_v)));
             }
 
             @Override
@@ -177,23 +177,24 @@ extends EvidenceModule {
 
         public void history(Input i, boolean server) {
             if (!server) {
-                int id;
-                int n = id = i.target() ? i.targetId() : 0;
+                int id = i.target() ? i.targetId() : 0;
                 if (id == this.previousTarget) {
-                    if (Integer.compareUnsigned(++this.targetHistory, 10) < 0) {
-                        return;
+                    if (this.targetHistory < 1000000) {
+                        ++this.targetHistory;
                     }
                 } else {
                     this.previousTarget = id;
                     this.targetHistory = 1001;
                 }
+                // Every tick, so an attack inside the last ten ticks restarts the counter too
+                // (an early return here used to skip this check for ten ticks after each attack).
                 if (i.ticks() == i.attackerTime()) {
                     this.targetHistory = 0;
                 }
             } else if (i.target() && i.targetHurt() == 10) {
                 this.targetHistory = 0;
                 this.newHurtWindow = true;
-            } else {
+            } else if (this.targetHistory < 1000000) {
                 ++this.targetHistory;
             }
         }

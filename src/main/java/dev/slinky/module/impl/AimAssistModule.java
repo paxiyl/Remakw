@@ -15,6 +15,7 @@ import dev.slinky.module.impl.WeaponsModule;
 import java.lang.reflect.Field;
 import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
@@ -37,6 +38,11 @@ extends EvidenceModule {
     private Vec3 currentAim = this.previousAim = new Vec3(0.0, 0.0, 0.0);
     private int graceTicks;
     private long tieCounter;
+    private int comboHits;
+    private int previousHurtTime;
+    private EntityLivingBase pendingHitTarget;
+    private int pendingHitBaseline;
+    private int pendingHitTicks;
 
     public AimAssistModule(WeaponsModule weapons) {
         this(weapons, RecoveredRandom.SHARED);
@@ -46,7 +52,7 @@ extends EvidenceModule {
         super("aimassist", "Aim Assist", ModuleCategory.COMBAT);
         this.weapons = weapons;
         this.random = random;
-        this.reorderSettings("mode", "lock_on_vertical", "silent_move_correct", "silent_ignore_manual_aim", "hor_speed", "ver_speed", "predict", "aim_randomization", "hor_hitbox_correct", "ver_hitbox_correct", "mode_target", "sort_by", "allow_exceed_fov", "range", "fov", "require_sprint", "require_mouse_pressed", "require_mouse_moved", "disable_on_block_break", "require_weapon", "ignore_invis", "require_line_of_sight");
+        this.reorderSettings("mode", "lock_on_vertical", "silent_move_correct", "silent_ignore_manual_aim", "hor_speed", "ver_speed", "predict", "aim_randomization", "hor_hitbox_correct", "ver_hitbox_correct", "mode_target", "sort_by", "allow_exceed_fov", "range", "fov", "require_sprint", "require_mouse_pressed", "combo_aim", "combo_threshold", "require_mouse_moved", "disable_on_block_break", "require_weapon", "ignore_invis", "require_line_of_sight");
     }
 
     @Override
@@ -64,6 +70,9 @@ extends EvidenceModule {
         if (key.equals("require_sprint")) {
             return mode != 3;
         }
+        if (key.equals("combo_threshold")) {
+            return this.flag("combo_aim");
+        }
         if (key.equals("sort_by")) {
             return this.choice("mode_target") == 1;
         }
@@ -72,7 +81,7 @@ extends EvidenceModule {
 
     @Override
     public boolean listens(int type) {
-        return type == 1 || type == 13 || type == 18;
+        return type == 1 || type == 13 || type == 15 || type == 18;
     }
 
     @Override
@@ -84,7 +93,10 @@ extends EvidenceModule {
                     event.remapMovement = true;
                 }
             }
+        } else if (event.type == 15) {
+            this.noteAttack(context, event);
         } else if (event.type == 18) {
+            this.updateCombo(context);
             this.updateTarget(context);
         } else if (event.type == 1) {
             this.rotate(context, event);
@@ -95,6 +107,61 @@ extends EvidenceModule {
         return context.ready() && context.minecraft().field_71415_G && context.minecraft().field_71462_r == null;
     }
 
+    private void clearCombo() {
+        this.comboHits = 0;
+        this.pendingHitTarget = null;
+        this.pendingHitTicks = 0;
+    }
+
+    /** True while the player is in a combo: "Mouse pressed" is waived until the player is hit back. */
+    public boolean comboActive() {
+        return this.flag("combo_aim") && this.comboHits >= Math.max(1, (int)this.number("combo_threshold"));
+    }
+
+    /** After a left click: remember the entity under the crosshair so the next ticks can confirm the hit landed. */
+    private void noteAttack(ClientContext context, SemanticEvent event) {
+        if (!event.active || !this.flag("combo_aim") || context.player() == null) {
+            return;
+        }
+        MovingObjectPosition hit = context.minecraft().field_71476_x;
+        if (hit == null || hit.field_72313_a != MovingObjectPosition.MovingObjectType.ENTITY || !(hit.field_72308_g instanceof EntityLivingBase)) {
+            return;
+        }
+        EntityLivingBase victim = (EntityLivingBase)hit.field_72308_g;
+        // Keep the first baseline for repeated clicks on one target so a hurt-time rise is not overwritten.
+        if (this.pendingHitTarget != victim) {
+            this.pendingHitTarget = victim;
+            this.pendingHitBaseline = victim.field_70737_aN;
+            this.pendingHitTicks = 0;
+        }
+    }
+
+    /** Once per tick: a rise in the victim's hurt time counts a hit, a rise in ours ends the combo. */
+    private void updateCombo(ClientContext context) {
+        if (!this.flag("combo_aim") || context.player() == null) {
+            this.clearCombo();
+            this.previousHurtTime = 0;
+            return;
+        }
+        int hurt = context.player().field_70737_aN;
+        boolean gotHit = hurt > this.previousHurtTime;
+        this.previousHurtTime = hurt;
+        if (gotHit) {
+            this.clearCombo();
+        } else if (this.pendingHitTarget != null) {
+            if (this.pendingHitTarget.field_70128_L || this.pendingHitTarget.field_70737_aN > this.pendingHitBaseline) {
+                if (!this.pendingHitTarget.field_70128_L) {
+                    ++this.comboHits;
+                }
+                this.pendingHitTarget = null;
+                this.pendingHitTicks = 0;
+            } else if (++this.pendingHitTicks > 10) {
+                this.pendingHitTarget = null;
+                this.pendingHitTicks = 0;
+            }
+        }
+    }
+
     private void clearTarget() {
         this.target = null;
         this.targetActive = false;
@@ -103,11 +170,13 @@ extends EvidenceModule {
     @Override
     protected void onDisable(ClientContext context) {
         this.clearTarget();
+        this.clearCombo();
     }
 
     @Override
     public void onWorldUnload(ClientContext context) {
         this.clearTarget();
+        this.clearCombo();
         this.silent = false;
         this.graceTicks = 0;
     }
@@ -213,7 +282,7 @@ extends EvidenceModule {
         } else {
             int keyCode = context.minecraft().field_71474_y.field_74312_F.func_151463_i();
             boolean attack = Mouse.isButtonDown((int)(keyCode == -99 ? 1 : 0));
-            if (this.flag("require_mouse_pressed")) {
+            if (this.flag("require_mouse_pressed") && !this.comboActive()) {
                 if (!attack) {
                     this.graceTicks = (this.random.chance(0.5f) ? 1 : 0) + 1;
                     this.clearTarget();

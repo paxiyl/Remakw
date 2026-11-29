@@ -111,6 +111,18 @@
         "source": "MetadataCatalog.json: Aim Assist.require_mouse_pressed.saved_observation",
         "factory_default_proved": false
       },
+      "combo_aim": {
+        "value": false,
+        "basis": "remake_default",
+        "source": "Added by the remake: Aim Assist combo mode is off until enabled.",
+        "factory_default_proved": false
+      },
+      "combo_threshold": {
+        "value": 3.0,
+        "basis": "remake_default",
+        "source": "Added by the remake: Aim Assist combo mode is off until enabled.",
+        "factory_default_proved": false
+      },
       "require_mouse_moved": {
         "value": false,
         "basis": "imported_saved_configuration_observation",

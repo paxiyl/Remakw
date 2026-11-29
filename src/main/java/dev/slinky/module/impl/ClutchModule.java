@@ -55,7 +55,7 @@ extends EvidenceModule {
 
     @Override
     public boolean listens(int type) {
-        return type == 0 || type == 13 || type == 18 || type == 26;
+        return type == 0 || type == 1 || type == 13 || type == 18 || type == 26;
     }
 
     @Override
@@ -65,6 +65,8 @@ extends EvidenceModule {
             this.cleanup();
         } else if (e.type == 0) {
             this.state.placementTick(i, this.number("click_speed"));
+        } else if (e.type == 1) {
+            this.state.release(i, (float)e.elapsedSeconds);
         } else if (e.type == 18) {
             this.state.update(i, this.settings(), RecoveredRandom.SHARED, RecoveredRandom.now());
         } else if (this.state.correctMovement) {
@@ -103,6 +105,10 @@ extends EvidenceModule {
         public boolean disableLatched;
         public Vec3 selected = new Vec3(0.0, 0.0, 0.0);
         public double jumpAccumulator;
+        /** Rotation step computed on the last client tick that has not been handed to the camera yet. */
+        private float spreadYaw;
+        private float spreadPitch;
+        private float spreadLeft;
         private final RecoveredRandom.Smooth inward = new RecoveredRandom.Smooth();
         private final RecoveredRandom.Smooth jitterX = new RecoveredRandom.Smooth();
         private final RecoveredRandom.Smooth jitterZ = new RecoveredRandom.Smooth();
@@ -287,9 +293,42 @@ extends EvidenceModule {
             return true;
         }
 
+        /**
+         * Aim is decided once per tick, but a whole tick's step used to land in a single frame (a 20 Hz stair step).
+         * The step is queued here and handed to the camera evenly over the tick's duration instead.
+         */
+        private void queue(float yaw, float pitch) {
+            this.spreadYaw = yaw;
+            this.spreadPitch = pitch;
+            this.spreadLeft = 0.05f;
+        }
+
+        /** Hands the unreleased part of the queued step to the camera right away. */
+        private void flush(PlacementFrame i) {
+            if (this.spreadLeft > 0.0f) {
+                i.publish(this.spreadYaw, this.spreadPitch);
+            }
+            this.spreadYaw = 0.0f;
+            this.spreadPitch = 0.0f;
+            this.spreadLeft = 0.0f;
+        }
+
+        /** Once per rendered frame: releases this frame's share of the queued step. */
+        public void release(PlacementFrame i, float elapsed) {
+            if (this.spreadLeft <= 0.0f || !i.ready()) {
+                return;
+            }
+            float share = elapsed >= this.spreadLeft ? 1.0f : Math.max(elapsed, 0.0f) / this.spreadLeft;
+            i.publish(this.spreadYaw * share, this.spreadPitch * share);
+            this.spreadYaw -= this.spreadYaw * share;
+            this.spreadPitch -= this.spreadPitch * share;
+            this.spreadLeft = share >= 1.0f ? 0.0f : this.spreadLeft - elapsed;
+        }
+
         public void update(PlacementFrame i, Settings s, RecoveredRandom r, double now) {
             this.correctMovement = false;
             this.placement = false;
+            this.flush(i);
             if (i.ready()) {
                 boolean phaseActive;
                 boolean ground = i.ground();
@@ -374,7 +413,7 @@ extends EvidenceModule {
                                     float deltaYaw = RotationMath.wrap(i.storedYaw() - (i.yaw() + i.offsetYaw()));
                                     float deltaPitch = i.storedPitch() - (i.pitch() + i.offsetPitch());
                                     float rate = (float)((double)State.f(1401048) / (double)this.snapRemaining);
-                                    i.publish(deltaYaw * rate, deltaPitch * rate);
+                                    this.queue(deltaYaw * rate, deltaPitch * rate);
                                 }
                             }
                         } else {
@@ -400,7 +439,7 @@ extends EvidenceModule {
                                 float accumB = s.aimMult;
                                 accumA += this.speedX.sample(State.f(1401168), State.f(1401016), State.d(1401136), State.d(1401024), r);
                                 accumB += this.speedZ.sample(State.f(1401168), State.f(1401016), State.d(1401136), State.d(1401024), r);
-                                i.publish(((accumA *= gate) - first) * s.aimStrength + first, ((accumB *= deltaPitch) - second) * s.aimStrength + second);
+                                this.queue(((accumA *= gate) - first) * s.aimStrength + first, ((accumB *= deltaPitch) - second) * s.aimStrength + second);
                             }
                         }
                     }
@@ -423,6 +462,9 @@ extends EvidenceModule {
             this.x = 0;
             this.selected = new Vec3(0.0, 0.0, 0.0);
             this.jumpAccumulator = 0.0;
+            this.spreadYaw = 0.0f;
+            this.spreadPitch = 0.0f;
+            this.spreadLeft = 0.0f;
         }
     }
 

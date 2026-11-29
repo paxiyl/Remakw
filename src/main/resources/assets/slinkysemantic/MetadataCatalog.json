@@ -519,6 +519,51 @@
         },
         {
           "control": "boolean",
+          "key": "combo_aim",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Combo aim",
+          "default": null,
+          "default_status": "Added by the remake: not part of the recovered binary.",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "number",
+          "key": "combo_threshold",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Combo hits",
+          "default": null,
+          "default_status": "Added by the remake: not part of the recovered binary.",
+          "format": "%0.0f hits",
+          "step_observation": {
+            "value": 1.0,
+            "bits": "0x3f800000"
+          },
+          "extra_ui_parameter_observation": {
+            "value": 0.0,
+            "bits": "0x00000000"
+          },
+          "minimum_observation": {
+            "value": 1.0,
+            "bits": "0x3f800000"
+          },
+          "maximum_observation": {
+            "value": 10.0,
+            "bits": "0x41200000"
+          },
+          "current_observation": {
+            "value": 3.0,
+            "bits": "0x40400000"
+          },
+          "saved_observation": {
+            "value": 3.0,
+            "bits": "0x40400000"
+          }
+        },
+        {
+          "control": "boolean",
           "key": "require_mouse_moved",
           "setting_rva": "0x2e8fb0",
           "type": "boolean",
