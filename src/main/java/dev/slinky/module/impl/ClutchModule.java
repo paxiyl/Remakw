@@ -66,11 +66,16 @@ extends EvidenceModule {
         } else if (e.type == 0) {
             this.state.placementTick(i, this.number("click_speed"));
         } else if (e.type == 1) {
-            this.state.release(i, (float)e.elapsedSeconds);
+            this.state.release(i, (float)e.elapsedSeconds, this.omega());
         } else if (e.type == 18) {
             this.state.update(i, this.settings(), RecoveredRandom.SHARED, RecoveredRandom.now());
         }
         // Event 13 (rotation request) is deliberately not answered: the camera itself turns, nothing is silent.
+    }
+
+    /** Stiffness of the camera spring: Base speed sets it, Acceleration scales it. The view settles in about 4.5 / omega s. */
+    private float omega() {
+        return (8.0f + 0.2f * this.number("aim_speed")) * (0.6f + 0.8f * this.number("aim_mult"));
     }
 
     private void cleanup() {
@@ -107,9 +112,10 @@ extends EvidenceModule {
         private float originYaw;
         private float originPitch;
         /** Rotation step computed on the last client tick that has not been handed to the camera yet. */
-        private float spreadYaw;
-        private float spreadPitch;
-        private float spreadLeft;
+        private boolean haveTarget;
+        private float targetYaw;
+        private float targetPitch;
+        private final AimSpring spring = new AimSpring();
         private final RecoveredRandom.Smooth inward = new RecoveredRandom.Smooth();
         private final RecoveredRandom.Smooth jitterX = new RecoveredRandom.Smooth();
         private final RecoveredRandom.Smooth jitterZ = new RecoveredRandom.Smooth();
@@ -294,42 +300,48 @@ extends EvidenceModule {
             return true;
         }
 
+        /** Where the camera should look right now (absolute angles); null while nothing should move it. */
+        private void aimAt(float yaw, float pitch) {
+            this.haveTarget = true;
+            this.targetYaw = yaw;
+            this.targetPitch = pitch;
+        }
+
         /**
-         * Aim is decided once per tick, but a whole tick's step used to land in a single frame (a 20 Hz stair step).
-         * The step is queued here and handed to the camera evenly over the tick's duration instead.
+         * Once per rendered frame: a critically damped spring glides the camera to the current target. The target is
+         * decided once per tick but never applied as a step, so placing the next block only bends the path of a move
+         * that is already under way instead of snapping the view to a new point. A tiny dead zone keeps the view still
+         * when it is already on the spot.
          */
-        private void queue(float yaw, float pitch) {
-            this.spreadYaw = yaw;
-            this.spreadPitch = pitch;
-            this.spreadLeft = 0.05f;
-        }
-
-        /** Hands the unreleased part of the queued step to the camera right away. */
-        private void flush(PlacementFrame i) {
-            if (this.spreadLeft > 0.0f) {
-                i.publish(this.spreadYaw, this.spreadPitch);
-            }
-            this.spreadYaw = 0.0f;
-            this.spreadPitch = 0.0f;
-            this.spreadLeft = 0.0f;
-        }
-
-        /** Once per rendered frame: releases this frame's share of the queued step. */
-        public void release(PlacementFrame i, float elapsed) {
-            if (this.spreadLeft <= 0.0f || !i.ready()) {
+        public void release(PlacementFrame i, float elapsed, float omega) {
+            if (!i.ready()) {
+                this.spring.reset();
                 return;
             }
-            float share = elapsed >= this.spreadLeft ? 1.0f : Math.max(elapsed, 0.0f) / this.spreadLeft;
-            i.publish(this.spreadYaw * share, this.spreadPitch * share);
-            this.spreadYaw -= this.spreadYaw * share;
-            this.spreadPitch -= this.spreadPitch * share;
-            this.spreadLeft = share >= 1.0f ? 0.0f : this.spreadLeft - elapsed;
+            float dt = Math.max(0.0f, Math.min(elapsed, 0.05f));
+            if (!this.haveTarget) {
+                if (Math.abs(this.spring.speedYaw()) + Math.abs(this.spring.speedPitch()) > 1.0f) {
+                    float[] glide = this.spring.step(0.0f, 0.0f, omega, dt); // let the last move die out smoothly
+                    i.publish(glide[0], glide[1]);
+                } else {
+                    this.spring.reset();
+                }
+                return;
+            }
+            float errYaw = RotationMath.wrap(this.targetYaw - (i.yaw() + i.offsetYaw()));
+            float errPitch = this.targetPitch - (i.pitch() + i.offsetPitch());
+            if (Math.abs(errYaw) < 0.35f && Math.abs(errPitch) < 0.35f && Math.abs(this.spring.speedYaw()) + Math.abs(this.spring.speedPitch()) < 3.0f) {
+                this.spring.reset();
+                return;
+            }
+            float[] move = this.spring.step(errYaw, errPitch, omega, dt);
+            i.publish(move[0], move[1]);
         }
 
         public void update(PlacementFrame i, Settings s, RecoveredRandom r, double now) {
             this.correctMovement = false;
             this.placement = false;
-            this.flush(i);
+            this.haveTarget = false;
             if (i.ready()) {
                 boolean phaseActive;
                 boolean ground = i.ground();
@@ -420,10 +432,7 @@ extends EvidenceModule {
                                 } else if (this.hasOrigin || i.rotationAvailable()) {
                                     float homeYaw = this.hasOrigin ? this.originYaw : i.storedYaw();
                                     float homePitch = this.hasOrigin ? this.originPitch : i.storedPitch();
-                                    float deltaYaw = RotationMath.wrap(homeYaw - (i.yaw() + i.offsetYaw()));
-                                    float deltaPitch = homePitch - (i.pitch() + i.offsetPitch());
-                                    float rate = (float)((double)State.f(1401048) / (double)this.snapRemaining);
-                                    this.queue(deltaYaw * rate, deltaPitch * rate);
+                                    this.aimAt(homeYaw, homePitch);
                                 }
                             }
                         } else {
@@ -434,22 +443,7 @@ extends EvidenceModule {
                             Vec3 hit = PlacementGeometry.rayPoint(query, eye, collision);
                             if (hit == null || !(hit.field_72448_b < (double)this.y + State.d(1401104))) {
                                 float[] desired = RotationMath.angles(eye, this.selected);
-                                float deltaYaw = desired[0] - yaw;
-                                float deltaPitch = desired[1] - pitch;
-                                float gate = !((double)desired[1] > State.d(1401112)) ? RotationMath.wrap(deltaYaw) : State.smooth(this.pitchNoise, State.f(1401120), State.f(1401124), State.d(1400984), r, now) * s.randomization;
-                                float low = (float)((double)s.randomization * State.d(1401128) + State.d(1401024));
-                                float high = State.f(1401048);
-                                float a = this.speedX.sample(low, high, State.d(1401136), State.d(1401024), r) * s.aimSpeed;
-                                float b = this.speedZ.sample(low, high, State.d(1401136), State.d(1401024), r) * s.aimSpeed;
-                                float negativeA = Float.intBitsToFloat(Float.floatToRawIntBits(a) ^ ActionConstants.intAt(1401152));
-                                float negativeB = Float.intBitsToFloat(Float.floatToRawIntBits(b) ^ ActionConstants.intAt(1401152));
-                                float first = RotationMath.clamp(negativeA, a, gate);
-                                float second = RotationMath.clamp(negativeB, b, deltaPitch);
-                                float accumA = s.aimMult;
-                                float accumB = s.aimMult;
-                                accumA += this.speedX.sample(State.f(1401168), State.f(1401016), State.d(1401136), State.d(1401024), r);
-                                accumB += this.speedZ.sample(State.f(1401168), State.f(1401016), State.d(1401136), State.d(1401024), r);
-                                this.queue(((accumA *= gate) - first) * s.aimStrength + first, ((accumB *= deltaPitch) - second) * s.aimStrength + second);
+                                this.aimAt(desired[0], desired[1]);
                             }
                         }
                     }
@@ -472,9 +466,8 @@ extends EvidenceModule {
             this.x = 0;
             this.selected = new Vec3(0.0, 0.0, 0.0);
             this.jumpAccumulator = 0.0;
-            this.spreadYaw = 0.0f;
-            this.spreadPitch = 0.0f;
-            this.spreadLeft = 0.0f;
+            this.haveTarget = false;
+            this.spring.reset();
             this.hasOrigin = false;
         }
     }

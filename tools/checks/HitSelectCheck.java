@@ -32,7 +32,13 @@ public class HitSelectCheck {
         }
         resistance = 5;
         HitSelectModule.State g = new HitSelectModule.State();
-        if (g.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED) && false) bad++;
+        // Smart mode (2): attack whenever the target is vulnerable, every single time
+        for (int n = 0; n < 200; n++) {
+            HitSelectModule.State sm = new HitSelectModule.State();
+            if (sm.filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart cancelled a vulnerable target"); break; }
+        }
+        resistance = 14;
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart attacked an invulnerable target"); }
         System.out.println("bad=" + bad + " historyAfter=" + s.targetHistory);
     }
 }

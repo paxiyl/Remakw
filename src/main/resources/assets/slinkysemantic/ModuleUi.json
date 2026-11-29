@@ -3482,6 +3482,40 @@
               "key": "iframe_guard"
             }
           ]
+        },
+        {
+          "values": [
+            2
+          ],
+          "controls": [
+            {
+              "section": "Main"
+            },
+            {
+              "key": "mode"
+            },
+            {
+              "key": "fake_swing"
+            },
+            {
+              "key": "iframe_guard"
+            },
+            {
+              "section": "Cancel rate"
+            },
+            {
+              "key": "cancel_rate_air"
+            },
+            {
+              "section": "Conditions"
+            },
+            {
+              "key": "require_sprint"
+            },
+            {
+              "key": "require_weapon"
+            }
+          ]
         }
       ],
       "source": "reconstruction\\native\\verified\\surfaces\\Surface_Hit_Select.cpp",

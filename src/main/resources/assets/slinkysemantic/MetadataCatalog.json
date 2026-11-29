@@ -4972,7 +4972,7 @@
           "default_status": "Startup initialization is not established by captured current/saved values.",
           "primary_text": null,
           "secondary_text": "Mode",
-          "option_count": 2,
+          "option_count": 3,
           "options": [
             {
               "value": 0,
@@ -4981,6 +4981,10 @@
             {
               "value": 1,
               "label": "Criticals"
+            },
+            {
+              "value": 2,
+              "label": "Smart"
             }
           ],
           "current_observation": 0,

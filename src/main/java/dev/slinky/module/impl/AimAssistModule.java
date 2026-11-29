@@ -43,6 +43,7 @@ extends EvidenceModule {
     private EntityLivingBase pendingHitTarget;
     private int pendingHitBaseline;
     private int pendingHitTicks;
+    private int ticksSinceLanded;
 
     public AimAssistModule(WeaponsModule weapons) {
         this(weapons, RecoveredRandom.SHARED);
@@ -109,6 +110,7 @@ extends EvidenceModule {
 
     private void clearCombo() {
         this.comboHits = 0;
+        this.ticksSinceLanded = 0;
         this.pendingHitTarget = null;
         this.pendingHitTicks = 0;
     }
@@ -146,12 +148,16 @@ extends EvidenceModule {
         int hurt = context.player().field_70737_aN;
         boolean gotHit = hurt > this.previousHurtTime;
         this.previousHurtTime = hurt;
+        if (this.comboHits > 0 && ++this.ticksSinceLanded > 30) {
+            this.clearCombo(); // 1.5 s without landing a hit ends the combo, the mouse condition applies again
+        }
         if (gotHit) {
             this.clearCombo();
         } else if (this.pendingHitTarget != null) {
             if (this.pendingHitTarget.field_70128_L || this.pendingHitTarget.field_70737_aN > this.pendingHitBaseline) {
                 if (!this.pendingHitTarget.field_70128_L) {
                     ++this.comboHits;
+                    this.ticksSinceLanded = 0;
                 }
                 this.pendingHitTarget = null;
                 this.pendingHitTicks = 0;

@@ -11,19 +11,19 @@ import dev.slinky.script.ScriptCardModule;
 import dev.slinky.setting.BooleanSetting;
 import dev.slinky.setting.NumberSetting;
 import dev.slinky.setting.Setting;
-import java.util.HashMap;
-import java.util.Map;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 
 /**
- * Auto Style: when an enemy closes in, plays a smooth flick (left/right, up/down, 180 or a full 360) with the real
- * camera and finishes with the crosshair on that enemy. The flick is decided once per tick (event 18) and played per
+ * Auto Style: while you are comboing an enemy, right after a hit lands, plays a smooth flick (left/right, up/down, 180
+ * or a full 360) with the real camera and finishes with the crosshair on that enemy. The flick is decided once per tick (event 18) and played per
  * rendered frame (event 1) along {@link FlickPath}; a short closed-loop phase at the end removes any leftover error
  * (mouse movement during the flick, quantisation) so the aim always ends on the target.
  */
 public final class AutoStyleModule extends ScriptCardModule {
     private static final int EVENT_FRAME = 1;
+    private static final int EVENT_AFTER_ATTACK = 15;
     private static final int EVENT_AFTER_ENTITIES = 18;
     private static final int EVENT_UNLOAD = 26;
     private static final int STYLE_SIDE = 0;
@@ -31,7 +31,7 @@ public final class AutoStyleModule extends ScriptCardModule {
     private static final int STYLE_HALF = 2;
     private static final int STYLE_SPIN = 3;
 
-    private final NumberSetting range;
+    private final NumberSetting hits;
     private final NumberSetting cooldown;
     private final NumberSetting chance;
     private final NumberSetting speed;
@@ -40,9 +40,13 @@ public final class AutoStyleModule extends ScriptCardModule {
     private final BooleanSetting half;
     private final BooleanSetting spin;
 
-    private final Map<Integer, Double> lastDistance = new HashMap<Integer, Double>();
-    private final Map<Integer, Integer> closing = new HashMap<Integer, Integer>();
     private int cooldownTicks;
+    private int comboHits;
+    private int ticksSinceLanded;
+    private int previousHurt;
+    private EntityPlayer pending;
+    private int pendingBaseline;
+    private int pendingTicks;
 
     private EntityPlayer target;
     private FlickPath path;
@@ -57,10 +61,10 @@ public final class AutoStyleModule extends ScriptCardModule {
     public AutoStyleModule() {
         super("autostyle", "Auto Style", "Flicks, 180s and 360s onto enemies that run at you.");
         this.controls.add(new RecoveredUiLayout.Control("Trigger", null));
-        this.range = this.add(new NumberSetting("range", "Trigger range", 7.0, 3.0, 12.0, 0.5));
+        this.hits = this.add(new NumberSetting("hits", "Combo hits", 2.0, 1.0, 6.0, 1.0));
         this.cooldown = this.add(new NumberSetting("cooldown", "Cooldown", 60.0, 10.0, 200.0, 5.0));
         this.chance = this.add(new NumberSetting("chance", "Chance", 100.0, 10.0, 100.0, 5.0));
-        this.controls.add(new RecoveredUiLayout.Control(null, this.range));
+        this.controls.add(new RecoveredUiLayout.Control(null, this.hits));
         this.controls.add(new RecoveredUiLayout.Control(null, this.cooldown));
         this.controls.add(new RecoveredUiLayout.Control(null, this.chance));
         this.controls.add(new RecoveredUiLayout.Control("Flicks", null));
@@ -83,8 +87,8 @@ public final class AutoStyleModule extends ScriptCardModule {
 
     @Override
     public String suffix(Setting<?> setting) {
-        if (setting == this.range) {
-            return " blocks";
+        if (setting == this.hits) {
+            return " hits";
         }
         if (setting == this.cooldown) {
             return " ticks";
@@ -100,13 +104,15 @@ public final class AutoStyleModule extends ScriptCardModule {
 
     @Override
     public boolean listens(int type) {
-        return type == EVENT_FRAME || type == EVENT_AFTER_ENTITIES || type == EVENT_UNLOAD;
+        return type == EVENT_FRAME || type == EVENT_AFTER_ATTACK || type == EVENT_AFTER_ENTITIES || type == EVENT_UNLOAD;
     }
 
     @Override
     public void onEvent(ClientContext c, SemanticEvent e) {
         if (e.type == EVENT_UNLOAD) {
             this.reset();
+        } else if (e.type == EVENT_AFTER_ATTACK) {
+            this.noteAttack(c, e);
         } else if (e.type == EVENT_AFTER_ENTITIES) {
             this.watch(c);
         } else if (this.target != null) {
@@ -129,8 +135,11 @@ public final class AutoStyleModule extends ScriptCardModule {
         this.path = null;
         this.locking = false;
         this.cooldownTicks = 0;
-        this.lastDistance.clear();
-        this.closing.clear();
+        this.comboHits = 0;
+        this.ticksSinceLanded = 0;
+        this.previousHurt = 0;
+        this.pending = null;
+        this.pendingTicks = 0;
     }
 
     private static Vec3 aimPoint(EntityPlayer p, float partial) {
@@ -148,54 +157,68 @@ public final class AutoStyleModule extends ScriptCardModule {
         return new Vec3(x, y + p.func_70047_e(), z);
     }
 
-    /** Once per tick: spot an enemy that keeps getting closer and start a flick when allowed. */
+    /** After a left click: remember the enemy under the crosshair so the next ticks can confirm the hit landed. */
+    private void noteAttack(ClientContext c, SemanticEvent e) {
+        if (!e.active || c.player() == null) {
+            return;
+        }
+        MovingObjectPosition hit = c.minecraft().field_71476_x;
+        if (hit == null || hit.field_72313_a != MovingObjectPosition.MovingObjectType.ENTITY || !(hit.field_72308_g instanceof EntityPlayer)) {
+            return;
+        }
+        EntityPlayer victim = (EntityPlayer) hit.field_72308_g;
+        if (victim != c.player() && RelationshipService.hostile(victim) && this.pending != victim) {
+            this.pending = victim;
+            this.pendingBaseline = victim.field_70737_aN;
+            this.pendingTicks = 0;
+        }
+    }
+
+    /**
+     * Once per tick: a rise in the victim's hurt time is a landed hit, a rise in ours ends the combo, 1.5 s without a
+     * landed hit ends it too. The flick starts on the tick a hit is confirmed once the combo is long enough.
+     */
     private void watch(ClientContext c) {
         if (this.cooldownTicks > 0) {
             --this.cooldownTicks;
         }
-        if (!c.inputReady() || this.target != null) {
+        if (!c.inputReady()) {
+            this.pending = null;
+            this.comboHits = 0;
             return;
         }
-        EntityPlayer self = c.player();
-        double limit = this.range.doubleValue();
-        EntityPlayer pick = null;
-        double pickDistance = Double.MAX_VALUE;
-        Map<Integer, Double> now = new HashMap<Integer, Double>();
-        for (Object o : c.world().field_73010_i) {
-            EntityPlayer other = (EntityPlayer) o;
-            if (other == self || other.field_70128_L || other.func_70608_bn() || other.func_110143_aJ() <= 0.0f || !RelationshipService.hostile(other)) {
-                continue;
-            }
-            double dx = other.field_70165_t - self.field_70165_t;
-            double dy = other.field_70163_u - self.field_70163_u;
-            double dz = other.field_70161_v - self.field_70161_v;
-            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (distance > limit) {
-                continue;
-            }
-            int id = other.func_145782_y();
-            now.put(id, distance);
-            Double before = this.lastDistance.get(id);
-            Integer streak = this.closing.get(id);
-            int ticks = before != null && distance < before - 0.04 ? (streak == null ? 0 : streak) + 1 : 0;
-            this.closing.put(id, ticks);
-            if (ticks >= 2 && distance < pickDistance) {
-                pick = other;
-                pickDistance = distance;
-            }
+        int hurt = c.player().field_70737_aN;
+        boolean gotHit = hurt > this.previousHurt;
+        this.previousHurt = hurt;
+        if (this.comboHits > 0 && ++this.ticksSinceLanded > 30) {
+            this.comboHits = 0;
         }
-        this.lastDistance.clear();
-        this.lastDistance.putAll(now);
-        this.closing.keySet().retainAll(now.keySet());
-        if (pick == null || this.cooldownTicks > 0) {
+        if (gotHit) {
+            this.comboHits = 0;
+            this.pending = null;
             return;
         }
-        RecoveredRandom r = RecoveredRandom.SHARED;
-        if (!r.chance(this.chance.floatValue() / 100.0f)) {
-            this.cooldownTicks = 20; // asked once, do not re-roll every tick
+        if (this.pending == null) {
             return;
         }
-        this.begin(c, pick, r);
+        EntityPlayer landed = this.pending;
+        if (landed.field_70128_L) {
+            this.pending = null;
+        } else if (landed.field_70737_aN > this.pendingBaseline) {
+            this.pending = null;
+            ++this.comboHits;
+            this.ticksSinceLanded = 0;
+            if (this.target == null && this.cooldownTicks == 0 && this.comboHits >= this.hits.intValue()) {
+                RecoveredRandom r = RecoveredRandom.SHARED;
+                if (r.chance(this.chance.floatValue() / 100.0f)) {
+                    this.begin(c, landed, r);
+                } else {
+                    this.cooldownTicks = 20; // asked once, do not re-roll on every hit
+                }
+            }
+        } else if (++this.pendingTicks > 10) {
+            this.pending = null;
+        }
     }
 
     private void begin(ClientContext c, EntityPlayer enemy, RecoveredRandom r) {

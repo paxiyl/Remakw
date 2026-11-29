@@ -1266,9 +1266,9 @@
     },
     "Hit Select": {
       "mode": {
-        "value": "Burst",
-        "basis": "imported_saved_configuration_observation",
-        "source": "MetadataCatalog.json: Hit Select.mode.saved_observation",
+        "value": "Smart",
+        "basis": "remake_default",
+        "source": "Smart is the remake default: it only skips hits that cannot deal knockback (see iframe_guard).",
         "factory_default_proved": false
       },
       "cancel_rate": {
@@ -1278,9 +1278,9 @@
         "factory_default_proved": false
       },
       "cancel_rate_air": {
-        "value": 0.4000000059604645,
-        "basis": "imported_saved_configuration_observation",
-        "source": "MetadataCatalog.json: Hit Select.cancel_rate_air.saved_observation",
+        "value": 0.0,
+        "basis": "remake_default",
+        "source": "Cancelling swings that miss is off by default.",
         "factory_default_proved": false
       },
       "pause_dur": {

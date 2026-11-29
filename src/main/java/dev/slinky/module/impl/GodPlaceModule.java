@@ -38,8 +38,11 @@ public final class GodPlaceModule extends ScriptCardModule {
     private final BooleanSetting lockFace;
     private final BooleanSetting noBottom;
     private final ChoiceSetting select;
+    private final NumberSetting lockTime;
 
     private EnumFacing lockedFace;
+    private int idleTicks;
+    private int bridgeHold;
 
     public GodPlaceModule(ModuleManager modules) {
         super("godplace", "God Place", "Places a block every tick while the use key is held, always on the same face.");
@@ -49,10 +52,12 @@ public final class GodPlaceModule extends ScriptCardModule {
         this.lockFace = this.add(new BooleanSetting("lock", "Lock face", true));
         this.noBottom = this.add(new BooleanSetting("nobottom", "Never place on bottom faces", true));
         this.select = this.add(new ChoiceSetting("select", "Select blocks", 0, "Off", "Auto", "Force"));
+        this.lockTime = this.add(new NumberSetting("locktime", "Lock time", 12.0, 5.0, 40.0, 1.0));
         this.controls.add(new RecoveredUiLayout.Control(null, this.delay));
         this.controls.add(new RecoveredUiLayout.Control(null, this.lockFace));
         this.controls.add(new RecoveredUiLayout.Control(null, this.noBottom));
         this.controls.add(new RecoveredUiLayout.Control(null, this.select));
+        this.controls.add(new RecoveredUiLayout.Control(null, this.lockTime));
     }
 
     @Override
@@ -62,7 +67,7 @@ public final class GodPlaceModule extends ScriptCardModule {
 
     @Override
     public String suffix(Setting<?> setting) {
-        return setting == this.delay ? " ticks" : "";
+        return setting == this.delay || setting == this.lockTime ? " ticks" : "";
     }
 
     @Override
@@ -85,7 +90,19 @@ public final class GodPlaceModule extends ScriptCardModule {
         if (e.type == EVENT_TICK) {
             if (!held) {
                 this.lockedFace = null;
+                this.idleTicks = 0;
+                this.bridgeHold = 0;
                 return;
+            }
+            if (this.bridging(c, frame.hit())) {
+                this.bridgeHold = 8; // stays "bridging" for a few ticks so a single look away does not flip it
+            } else if (this.bridgeHold > 0) {
+                --this.bridgeHold;
+            }
+            if (this.bridgeHold > 0) {
+                this.lockedFace = null;
+            } else if (this.lockedFace != null && ++this.idleTicks > this.lockTime.intValue()) {
+                this.lockedFace = null; // nothing was placed for a while: the lock must not outlive the build
             }
             int sel = this.select.index();
             if (!frame.heldBlock() && sel > 0) {
@@ -107,23 +124,45 @@ public final class GodPlaceModule extends ScriptCardModule {
             return;
         }
         EnumFacing face = hit.field_178784_b;
+        boolean locking = this.lockFace.isEnabled() && this.bridgeHold == 0;
         if (e.type == EVENT_INTERACT) {
             if ((this.noBottom.isEnabled() && face == EnumFacing.DOWN)
-                    || (this.lockFace.isEnabled() && this.lockedFace != null && face != this.lockedFace)) {
+                    || (locking && this.lockedFace != null && face != this.lockedFace)) {
                 e.cancelled = true;
             }
-        } else if (held && this.lockFace.isEnabled() && this.lockedFace == null && !(this.noBottom.isEnabled() && face == EnumFacing.DOWN)) {
-            this.lockedFace = face;
+        } else {
+            this.idleTicks = 0;
+            if (held && locking && this.lockedFace == null && !(this.noBottom.isEnabled() && face == EnumFacing.DOWN)) {
+                this.lockedFace = face;
+            }
         }
+    }
+
+    /**
+     * Bridging = moving, looking down and aiming at a block below the feet. Bridging needs every face the crosshair can
+     * reach, so the lock is off while it is true.
+     */
+    private boolean bridging(ClientContext c, MovingObjectPosition hit) {
+        if (hit == null || hit.field_72313_a != MovingObjectPosition.MovingObjectType.BLOCK) {
+            return false;
+        }
+        double speed = Math.hypot(c.player().field_70159_w, c.player().field_70179_y);
+        boolean lookingDown = c.player().field_70125_A >= 50.0f;
+        boolean below = hit.func_178782_a().func_177956_o() <= (int) Math.floor(c.player().field_70163_u) - 1;
+        return speed > 0.03 && lookingDown && below;
     }
 
     @Override
     protected void onDisable(ClientContext c) {
         this.lockedFace = null;
+        this.idleTicks = 0;
+        this.bridgeHold = 0;
     }
 
     @Override
     public void onWorldUnload(ClientContext c) {
         this.lockedFace = null;
+        this.idleTicks = 0;
+        this.bridgeHold = 0;
     }
 }
