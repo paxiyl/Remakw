@@ -2781,6 +2781,56 @@
         "source": "MetadataCatalog.json: Speed.require_ground.saved_observation",
         "factory_default_proved": false
       }
+    },
+    "ItemEsp+": {
+      "range": {
+        "value": 50.0,
+        "basis": "imported_saved_configuration_observation",
+        "source": "MetadataCatalog.json: ItemEsp+.range.saved_observation",
+        "factory_default_proved": false
+      },
+      "show_count": {
+        "value": false,
+        "basis": "imported_saved_configuration_observation",
+        "source": "MetadataCatalog.json: ItemEsp+.show_count.saved_observation",
+        "factory_default_proved": false
+      },
+      "allowed_items": {
+        "value": [],
+        "basis": "explicit_caller_empty_list",
+        "source": "Fresh configuration supplies an empty user list; original list contents are absent.",
+        "factory_default_proved": false
+      },
+      "highlight_all": {
+        "value": false,
+        "basis": "imported_saved_configuration_observation",
+        "source": "MetadataCatalog.json: ItemEsp+.highlight_all.saved_observation",
+        "factory_default_proved": false
+      },
+      "default_color": {
+        "value": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0
+        },
+        "basis": "imported_saved_configuration_observation",
+        "source": "MetadataCatalog.json: ItemEsp+.default_color.saved_observation",
+        "factory_default_proved": false
+      }
+    },
+    "Time Changer": {
+      "time_mode": {
+        "value": "Off",
+        "basis": "imported_saved_configuration_observation",
+        "source": "MetadataCatalog.json: Time Changer.time_mode.saved_observation",
+        "factory_default_proved": false
+      },
+      "weather_mode": {
+        "value": "Off",
+        "basis": "imported_saved_configuration_observation",
+        "source": "MetadataCatalog.json: Time Changer.weather_mode.saved_observation",
+        "factory_default_proved": false
+      }
     }
   }
 }

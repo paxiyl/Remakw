@@ -25,3 +25,25 @@
 
 ## ScriptHooks overflow fix
 - requestTick / scriptRotationTick now start at -1000L instead of Long.MIN_VALUE. tickCounter - Long.MIN_VALUE overflowed negative, so a script rotation always looked active: preMotion sent yaw 0/pitch 0, beginPlace aimed at 0/0, movement used yaw 0 (Grim simulation / preplace flags).
+
+## Bug-fix pass
+Found by compiling against real SRG-named 1.8.9 and by fuzzing/round-tripping the pure parts (see `tools/`). Not run in-game.
+- **Did not compile / would crash at runtime**
+  - `SlinkyPatches.ClassEdits`: iterated ASM's raw `List` as `MethodNode` (compile error with ASM 5.0.3).
+  - `ScriptApi.runForgeCommand`: called `ClientCommandHandler.executeCommand`; at runtime the method is `func_71556_a`, so scripts calling it hit `NoSuchMethodError`.
+- **Wrong results**
+  - `FloatNumeric.exp` lost its `+1` before scaling (`exp(1)` gave 0.718). Used by the font glyph blur kernel.
+  - `TrajectoryPrediction.launch`: projectiles start 0.1 *below* the eye like vanilla, the code added 0.1.
+  - `RotationMath.movement`: removed a stray `0.99999982` factor on the speed.
+  - `VelocityModule` (reduce mode): `acos` of a projection that rounds to slightly above 1 gave NaN and skipped the reduction when facing the knockback head-on. Input is clamped now.
+  - `ScaffoldModule`: the place delay was counted per rendered frame (event 0), now per client tick (event 18).
+  - `KeyState.physical`: keyboard index bound was `<= 256`, LWJGL only has 0..255.
+- **Packets / config / GUI**
+  - `PacketPipeline.poll`: a discarded packet ended the whole poll (`return` instead of `continue`), so later packets waited and earlier writes stayed unflushed.
+  - `ConfigurationJson`: `/slinky import` (clipboard or file) always threw "C string lacks terminator" because the recovered parser needs a NUL-terminated array. A terminator is appended when missing.
+  - `Client Spoof` (no settings, no UI layout) threw `Missing module UI` / NPE when its card was drawn.
+  - `InitialSettings.json` had no rows for `ItemEsp+` and `Time Changer`, so those modules stayed on "Choose a value" and could not be enabled. Rows added from `MetadataCatalog.json` saved observations (same basis as every other module).
+- **Encoding**: scripts were read with the platform default charset (`ScriptManager.load`, reader also leaked on error) and `NetworkPlayer.getSkinData` decoded with the default charset. Both are UTF-8 now.
+
+## Known, not changed
+- `RecoveredRandom.Gaussian` feeds the polar method with `hypot(x, y)` where the textbook method uses `x*x + y*y`, so the output is not unit-variance. Auto Clicker randomisation was tuned around the recovered behaviour, so it is left as is.
