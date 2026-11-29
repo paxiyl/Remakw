@@ -18,6 +18,8 @@ public final class ScriptSystem {
         manager.registerScript(new ScriptManagerModule());
         manager.registerScript(new dev.slinky.module.impl.ScaffoldModule(manager));
         manager.registerScript(new dev.slinky.module.impl.PlaceAssistModule(manager));
+        manager.registerScript(new dev.slinky.module.impl.GodPlaceModule(manager));
+        manager.registerScript(new dev.slinky.module.impl.AutoStyleModule());
     }
 
     /** Start of every client tick: drives scripts and performs the first automatic load. */

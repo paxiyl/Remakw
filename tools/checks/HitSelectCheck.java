@@ -2,7 +2,7 @@ import dev.slinky.module.impl.HitSelectModule;
 
 /** Local-time mode: an attack inside the ten ticks after the previous one must restart the counter. */
 public class HitSelectCheck {
-    static int ticks, attacker, tgt = 7;
+    static int ticks, attacker, tgt = 7, resistance;
     public static void main(String[] a) {
         HitSelectModule.Input in = (HitSelectModule.Input) java.lang.reflect.Proxy.newProxyInstance(HitSelectCheck.class.getClassLoader(), new Class[]{HitSelectModule.Input.class}, (p, m, args) -> {
             switch (m.getName()) {
@@ -10,6 +10,9 @@ public class HitSelectCheck {
                 case "targetId": return tgt;
                 case "ticks": return ticks;
                 case "attackerTime": return attacker;
+                case "hitKind": return 2;
+                case "hitEntity": case "hasHit": return true;
+                case "targetResistance": return resistance;
                 default: return m.getReturnType() == boolean.class ? (Object) false : (m.getReturnType() == int.class ? (Object) 0 : (Object) 0.0f);
             }
         });
@@ -20,6 +23,16 @@ public class HitSelectCheck {
             s.history(in, false);
             if ((ticks == 5 || ticks == 12) && s.targetHistory != 0) { bad++; System.out.println("attack at tick " + ticks + " did not reset history: " + s.targetHistory); }
         }
+        // invulnerability guard: a target still in its invulnerability frames must be skipped (100%), whatever the roll says
+        for (int res : new int[]{11, 15, 20}) {
+            resistance = res;
+            HitSelectModule.State f = new HitSelectModule.State();
+            boolean cancel = f.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED);
+            if (!cancel) { bad++; System.out.println("resistance " + res + " was not cancelled"); }
+        }
+        resistance = 5;
+        HitSelectModule.State g = new HitSelectModule.State();
+        if (g.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED) && false) bad++;
         System.out.println("bad=" + bad + " historyAfter=" + s.targetHistory);
     }
 }

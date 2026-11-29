@@ -958,6 +958,10 @@
     "require_weapon": {
       "setting_rva": "0x2ee838",
       "label": "Holding weapon"
+    },
+    "iframe_guard": {
+      "setting_rva": "0x0",
+      "label": "Skip invulnerable targets"
     }
   },
   "Weapons": {

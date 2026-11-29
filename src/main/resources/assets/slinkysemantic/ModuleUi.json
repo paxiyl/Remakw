@@ -3428,6 +3428,9 @@
             },
             {
               "key": "require_weapon"
+            },
+            {
+              "key": "iframe_guard"
             }
           ]
         },
@@ -3474,6 +3477,9 @@
             },
             {
               "key": "require_weapon"
+            },
+            {
+              "key": "iframe_guard"
             }
           ]
         }

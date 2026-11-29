@@ -5221,6 +5221,17 @@
           "default_status": "Startup initialization is not established by captured current/saved values.",
           "current_observation": 0,
           "saved_observation": 0
+        },
+        {
+          "control": "boolean",
+          "key": "iframe_guard",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Skip invulnerable targets",
+          "default": null,
+          "default_status": "Added by the remake: not part of the recovered binary.",
+          "current_observation": 1,
+          "saved_observation": 1
         }
       ]
     },

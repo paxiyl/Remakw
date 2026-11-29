@@ -1336,6 +1336,12 @@
         "basis": "imported_saved_configuration_observation",
         "source": "MetadataCatalog.json: Hit Select.require_weapon.saved_observation",
         "factory_default_proved": false
+      },
+      "iframe_guard": {
+        "value": true,
+        "basis": "remake_default",
+        "source": "Added by the remake: attacking a target that is still invulnerable (hurtResistantTime above 10) deals no knockback and only costs your sprint.",
+        "factory_default_proved": false
       }
     },
     "Weapons": {

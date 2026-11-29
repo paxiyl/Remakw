@@ -10,6 +10,7 @@ import dev.slinky.client.rotation.RecoveredRandom;
 import dev.slinky.module.EvidenceModule;
 import dev.slinky.module.ModuleCategory;
 import dev.slinky.module.impl.WeaponsModule;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.BlockPos;
 import net.minecraft.world.IBlockAccess;
@@ -103,6 +104,11 @@ extends EvidenceModule {
             }
 
             @Override
+            public int targetResistance() {
+                return c.minecraft().field_71476_x != null && c.minecraft().field_71476_x.field_72308_g instanceof EntityLivingBase ? ((EntityLivingBase)c.minecraft().field_71476_x.field_72308_g).field_70172_ad : 0;
+            }
+
+            @Override
             public int targetHurt() {
                 return GameHooks.target().field_70737_aN;
             }
@@ -136,7 +142,7 @@ extends EvidenceModule {
                 this.state.tick(i);
             } else if (e.type == 17) {
                 this.state.history(i, this.flag("use_server_time"));
-            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), RecoveredRandom.SHARED)) {
+            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), this.flag("iframe_guard"), RecoveredRandom.SHARED)) {
                 e.cancelled = true;
             }
         }
@@ -205,11 +211,15 @@ extends EvidenceModule {
             return (int)whole + (r.chance(fraction) ? 1 : 0);
         }
 
-        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, RecoveredRandom r) {
+        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, boolean iframeGuard, RecoveredRandom r) {
             if (!this.ready) {
                 boolean decision;
                 if (!(requireSprint && !i.sprint() || requireWeapon && !i.weapon() || i.hitKind() == 1)) {
-                    if (i.hasHit() && i.hitKind() == 0 && r.chance(airRate)) {
+                    if (iframeGuard && i.hitKind() == 2 && i.hitEntity() && i.targetResistance() > 10) {
+                        // In 1.8 a target keeps invulnerability frames while hurtResistantTime is above 10: a hit now
+                        // deals no knockback (at most the damage difference) and still costs the attacker's sprint.
+                        decision = true;
+                    } else if (i.hasHit() && i.hitKind() == 0 && r.chance(airRate)) {
                         decision = true;
                     } else {
                         int threshold = State.rounded(pause, r);
@@ -308,6 +318,8 @@ extends EvidenceModule {
         public void swing();
 
         public int targetId();
+
+        public int targetResistance();
 
         public int targetHurt();
 
