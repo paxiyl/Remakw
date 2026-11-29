@@ -3498,9 +3498,6 @@
               "key": "fake_swing"
             },
             {
-              "key": "iframe_guard"
-            },
-            {
               "section": "Cancel rate"
             },
             {
@@ -3514,6 +3511,9 @@
             },
             {
               "key": "require_weapon"
+            },
+            {
+              "key": "iframe_guard"
             }
           ]
         }

@@ -73,3 +73,6 @@ Found by compiling against real SRG-named 1.8.9 and by fuzzing/round-tripping th
 - **Aim Assist combo aim** turns itself off after 1.5 s (30 ticks) without a landed hit, as well as when you are hit.
 - **Hit Select, new mode `Smart`** (new default for fresh configs): attacks every time the target is vulnerable and never when it is not (`Skip invulnerable targets`). No random cancels, no timing windows to tune. `Burst` and `Criticals` are unchanged. Missed-swing cancelling defaults to 0 for fresh configs. An existing saved config keeps its old mode: switch the mode to Smart in the GUI.
 - **God Place, Chance** (0-100 %, default 100): after every placement a roll decides whether the next one skips vanilla's 4 tick wait. The first placement of each hold is always sped up. The face lock is not affected by it.
+
+## Hotfix: GUI crash on open
+- The `Smart` Hit Select layout put `iframe_guard` before `require_weapon` while the other two layouts put it after, which made the recovered UI order contradictory (`IllegalStateException: Contradictory recovered UI order Hit Select`, thrown when the GUI class loads). The layout now keeps `iframe_guard` last. New check `tools/checks/UiOrderCheck` loads the layout tables, it reproduces the crash against the old data.
