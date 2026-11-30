@@ -59,28 +59,28 @@ extends EvidenceModule {
         return result;
     }
 
-    /** Last color code in the string (for trailing formatted display names). */
+    /**
+     * The last color code in the string, 'f' when there is none. A color code is a section sign followed by a color
+     * character; the old scan accepted any letter a-f or digit of a plain name ("Steve" gave 'e'), so players without
+     * formatting got an arbitrary "team color" and were never matched with their real team.
+     */
     public static char trailingColor(String text) {
-        if (text == null || text.isEmpty()) {
+        if (text == null) {
             return 'f';
         }
-        char selected = '\u0000';
-        boolean valid = false;
-        for (int i = text.length() - 1; i >= 0; --i) {
-            char c = text.charAt(i);
-            if (c == '\u00a7') {
-                if (valid) {
-                    return selected;
-                }
-                valid = false;
+        for (int i = text.length() - 2; i >= 0; --i) {
+            if (text.charAt(i) != '\u00a7') {
                 continue;
             }
-            valid = TeamsModule.colorCode(c);
-            if (valid) {
-                selected = c;
+            char c = Character.toLowerCase(text.charAt(i + 1));
+            if (c == 'r') {
+                return 'f';
+            }
+            if (TeamsModule.colorCode(c)) {
+                return c;
             }
         }
-        return selected != '\u0000' ? selected : 'f';
+        return 'f';
     }
 
     /** Color from entity display name / custom name. */
@@ -169,6 +169,23 @@ extends EvidenceModule {
         return TeamsModule.entityColor(player);
     }
 
+    /** Both players are in the same scoreboard team and that team has a color (a prefix or a chat format). */
+    private static boolean sameColoredTeam(ClientContext context, EntityPlayer other) {
+        if (context.minecraft() == null || context.minecraft().func_147114_u() == null) {
+            return false;
+        }
+        NetworkPlayerInfo mine = context.minecraft().func_147114_u().func_175102_a(context.player().func_110124_au());
+        NetworkPlayerInfo theirs = context.minecraft().func_147114_u().func_175102_a(other.func_110124_au());
+        if (mine == null || theirs == null || mine.func_178850_i() == null || theirs.func_178850_i() == null) {
+            return false;
+        }
+        ScorePlayerTeam team = mine.func_178850_i();
+        if (!team.func_96661_b().equals(theirs.func_178850_i().func_96661_b())) {
+            return false;
+        }
+        return TeamsModule.prefixColor(team.func_96668_e()) != '\u0000' || TeamsModule.trailingColor(team.func_96668_e()) != 'f';
+    }
+
     private static int colorIndex(char code) {
         int low = Character.toLowerCase(code) & 0xFF;
         if (low >= '0' && low <= '9') {
@@ -212,6 +229,10 @@ extends EvidenceModule {
             boolean member = false;
             // Primary rule: same TAB name color as local player => teammate
             if (matchSelf && code == owner) {
+                member = true;
+            }
+            // Same coloured scoreboard team => teammate, even when a prefix carries no usable color code
+            if (!member && matchSelf && TeamsModule.sameColoredTeam(context, player)) {
                 member = true;
             }
 

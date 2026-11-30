@@ -104,6 +104,15 @@ extends EvidenceModule {
             }
 
             @Override
+            public int pingTicks() {
+                if (c.minecraft().func_147114_u() == null || c.player() == null) {
+                    return 0;
+                }
+                net.minecraft.client.network.NetworkPlayerInfo info = c.minecraft().func_147114_u().func_175102_a(c.player().func_110124_au());
+                return info == null ? 0 : Math.max(0, Math.min(3, info.func_178853_c() / 66));
+            }
+
+            @Override
             public int targetResistance() {
                 return c.minecraft().field_71476_x != null && c.minecraft().field_71476_x.field_72308_g instanceof EntityLivingBase ? ((EntityLivingBase)c.minecraft().field_71476_x.field_72308_g).field_70172_ad : 0;
             }
@@ -142,7 +151,7 @@ extends EvidenceModule {
                 this.state.tick(i);
             } else if (e.type == 17) {
                 this.state.history(i, this.flag("use_server_time"));
-            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), this.flag("iframe_guard"), RecoveredRandom.SHARED)) {
+            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), this.flag("iframe_guard"), this.flag("ping_comp"), RecoveredRandom.SHARED)) {
                 e.cancelled = true;
             }
         }
@@ -211,11 +220,13 @@ extends EvidenceModule {
             return (int)whole + (r.chance(fraction) ? 1 : 0);
         }
 
-        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, boolean iframeGuard, RecoveredRandom r) {
+        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, boolean iframeGuard, boolean pingComp, RecoveredRandom r) {
             if (!this.ready) {
                 boolean decision;
                 if (!(requireSprint && !i.sprint() || requireWeapon && !i.weapon() || i.hitKind() == 1)) {
-                    if (iframeGuard && i.hitKind() == 2 && i.hitEntity() && i.targetResistance() > 10) {
+                    // The hurt time seen here is one trip behind the server and the attack needs a trip back: with
+                    // compensation the guard opens that many ticks early so the hit lands as the invulnerability ends.
+                    if (iframeGuard && i.hitKind() == 2 && i.hitEntity() && i.targetResistance() > 10 + (pingComp ? i.pingTicks() : 0)) {
                         // In 1.8 a target keeps invulnerability frames while hurtResistantTime is above 10: a hit now
                         // deals no knockback (at most the damage difference) and still costs the attacker's sprint.
                         decision = true;
@@ -318,6 +329,8 @@ extends EvidenceModule {
         public void swing();
 
         public int targetId();
+
+        public int pingTicks();
 
         public int targetResistance();
 

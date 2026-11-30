@@ -2,7 +2,7 @@ import dev.slinky.module.impl.HitSelectModule;
 
 /** Local-time mode: an attack inside the ten ticks after the previous one must restart the counter. */
 public class HitSelectCheck {
-    static int ticks, attacker, tgt = 7, resistance;
+    static int ticks, attacker, tgt = 7, resistance, ping;
     public static void main(String[] a) {
         HitSelectModule.Input in = (HitSelectModule.Input) java.lang.reflect.Proxy.newProxyInstance(HitSelectCheck.class.getClassLoader(), new Class[]{HitSelectModule.Input.class}, (p, m, args) -> {
             switch (m.getName()) {
@@ -13,6 +13,7 @@ public class HitSelectCheck {
                 case "hitKind": return 2;
                 case "hitEntity": case "hasHit": return true;
                 case "targetResistance": return resistance;
+                case "pingTicks": return ping;
                 default: return m.getReturnType() == boolean.class ? (Object) false : (m.getReturnType() == int.class ? (Object) 0 : (Object) 0.0f);
             }
         });
@@ -27,7 +28,7 @@ public class HitSelectCheck {
         for (int res : new int[]{11, 15, 20}) {
             resistance = res;
             HitSelectModule.State f = new HitSelectModule.State();
-            boolean cancel = f.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED);
+            boolean cancel = f.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED);
             if (!cancel) { bad++; System.out.println("resistance " + res + " was not cancelled"); }
         }
         resistance = 5;
@@ -35,10 +36,18 @@ public class HitSelectCheck {
         // Smart mode (2): attack whenever the target is vulnerable, every single time
         for (int n = 0; n < 200; n++) {
             HitSelectModule.State sm = new HitSelectModule.State();
-            if (sm.filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart cancelled a vulnerable target"); break; }
+            if (sm.filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart cancelled a vulnerable target"); break; }
         }
         resistance = 14;
-        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart attacked an invulnerable target"); }
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart attacked an invulnerable target"); }
+        // ping compensation: with 2 ticks of ping the guard opens at resistance 12, not before 13
+        ping = 2;
+        resistance = 12;
+        if (new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("ping compensation did not open the guard at 12"); }
+        resistance = 13;
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("guard did not hold at 13"); }
+        resistance = 12;
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("without compensation 12 must still be held"); }
         System.out.println("bad=" + bad + " historyAfter=" + s.targetHistory);
     }
 }

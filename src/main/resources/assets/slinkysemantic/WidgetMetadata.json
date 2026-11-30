@@ -962,6 +962,10 @@
     "iframe_guard": {
       "setting_rva": "0x0",
       "label": "Skip invulnerable targets"
+    },
+    "ping_comp": {
+      "setting_rva": "0x0",
+      "label": "Compensate ping"
     }
   },
   "Weapons": {

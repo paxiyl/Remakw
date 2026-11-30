@@ -108,6 +108,11 @@ extends EvidenceModule {
         public boolean disableLatched;
         public Vec3 selected = new Vec3(0.0, 0.0, 0.0);
         public double jumpAccumulator;
+        /** Axis of the face used for the last placement (0 = x, 1 = z), and of the candidate chosen by the last search. */
+        private int lastAxis = -1;
+        private int pendingAxis = -1;
+        /** Moving diagonally: both horizontal speed components matter. */
+        private boolean diagonal;
         private boolean hasOrigin;
         private float originYaw;
         private float originPitch;
@@ -207,6 +212,7 @@ extends EvidenceModule {
             this.clickTimer = State.f(1400948) / cps + this.clickTimer;
             if (i.ready() && this.placement && (hit = i.hit()) != null && hit.field_72313_a == MovingObjectPosition.MovingObjectType.BLOCK && (block = hit.func_178782_a()).func_177958_n() == this.x && block.func_177956_o() == this.y && block.func_177952_p() == this.z && this.centered != (hit.field_178784_b.ordinal() != 1)) {
                 i.press();
+                this.lastAxis = this.pendingAxis;
                 Vec3 adjacent = ActionAccess.adjacentPosition(hit);
                 this.x = RecoveredMath.truncateInt(adjacent.field_72450_a);
                 this.y = RecoveredMath.truncateInt(adjacent.field_72448_b);
@@ -240,6 +246,7 @@ extends EvidenceModule {
             int bestY = iy;
             int bestZ = iz;
             float bestScore = State.f(1401000);
+            int bestAxis = -1;
             long maxDistance = -3L;
             int count = ActionConstants.shortAt(1401472 + 2 * RecoveredMath.truncateInt(s.range));
             if ((double)this.y <= gy && i.block(this.x, this.y, this.z) != 0) {
@@ -251,6 +258,7 @@ extends EvidenceModule {
                     bestY = this.y;
                     bestZ = this.z;
                     bestScore = retained.score;
+                    bestAxis = Math.abs(this.z - iz) < Math.abs(this.x - ix) ? 0 : 1;
                 }
             }
             if (bestScore != State.f(1401000) || Float.isNaN(bestScore)) {
@@ -276,6 +284,7 @@ extends EvidenceModule {
                     float sz = State.smooth(this.holeZ, State.f(1401040), State.f(1401044), State.d(1401024), r, now);
                     float px = RotationMath.clamp((float)((double)cx + inset), (float)((double)(cx + 1) - inset), (float)(gx + (double)(sy * s.randomization)));
                     float pz = RotationMath.clamp((float)((double)cz + inset), (float)((double)(cz + 1) - inset), (float)(gz + (double)(sz * s.randomization)));
+                    this.pendingAxis = -1;
                     this.selected = new Vec3((double)px, State.d(1401024), (double)pz);
                     this.x = cx;
                     this.y = cy;
@@ -286,17 +295,25 @@ extends EvidenceModule {
                 long distance = (long)Math.abs(dx) + (long)Math.abs(dy) + (long)Math.abs(dz);
                 count = ActionConstants.shortAt(1401472 + 2 * (int)distance);
                 Face candidate = this.face(eye, yaw, pitch, position, ix, iy, iz, dx, dy, dz, s, r, now);
+                // Diagonal clutch: keep using the same face axis as the last block. Alternating between the x and the
+                // z faces throws the aim point a quarter turn back and forth; a staircase keeps it on one line.
+                int axis = Math.abs(dz) < Math.abs(dx) ? 0 : 1;
+                if (this.diagonal && this.lastAxis == axis) {
+                    candidate = new Face(candidate.point, candidate.score - 8.0f);
+                }
                 if (State.scoreRejected(candidate.score, bestScore, maxDistance, distance) || !(PlacementGeometry.squared(eye, candidate.point) < State.d(1401008))) continue;
                 bestTarget = candidate.point;
                 bestX = cx;
                 bestY = cy;
                 bestZ = cz;
                 bestScore = candidate.score;
+                bestAxis = axis;
             }
             if (bestScore > s.fov) {
                 return false;
             }
             this.selected = bestTarget;
+            this.pendingAxis = bestAxis;
             this.x = bestX;
             this.y = bestY;
             this.z = bestZ;
@@ -364,6 +381,7 @@ extends EvidenceModule {
                 this.aim.reset();
                 return;
             }
+            this.aim.setYawTau(this.diagonal ? 0.11f : 0.04f); // diagonal: average out the two alternating aim points
             float[] move = this.aim.step(curYaw, curPitch, this.targetYaw, this.targetPitch, omega, dt, RecoveredRandom.SHARED.interval(0.02f, 0.045f));
             i.publish(move[0], move[1]);
         }
@@ -398,6 +416,9 @@ extends EvidenceModule {
                     // Search around where the player IS: the support block has to exist already, a cell ahead of the
                     // player usually has none next to it, so planning on a predicted position made placing impossible.
                     double[] motion = i.velocity();
+                    double sx = Math.abs(motion[0]);
+                    double sz = Math.abs(motion[2]);
+                    this.diagonal = Math.hypot(sx, sz) > 0.05 && Math.min(sx, sz) > 0.4 * Math.max(sx, sz);
                     AxisAlignedBB box = i.box();
                     this.speedScale = (float)Math.max(0.8, Math.min(1.6, 0.8 + Math.hypot(motion[0], motion[2]) * 3.0));
                     Vec3 eye = i.eye();
@@ -497,6 +518,9 @@ extends EvidenceModule {
             this.haveTarget = false;
             this.pointValid = false;
             this.speedScale = 1.0f;
+            this.lastAxis = -1;
+            this.pendingAxis = -1;
+            this.diagonal = false;
             this.aim.reset();
             this.hasOrigin = false;
         }

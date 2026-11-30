@@ -5236,6 +5236,17 @@
           "default_status": "Added by the remake: not part of the recovered binary.",
           "current_observation": 1,
           "saved_observation": 1
+        },
+        {
+          "control": "boolean",
+          "key": "ping_comp",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Compensate ping",
+          "default": null,
+          "default_status": "Added by the remake: not part of the recovered binary.",
+          "current_observation": 1,
+          "saved_observation": 1
         }
       ]
     },

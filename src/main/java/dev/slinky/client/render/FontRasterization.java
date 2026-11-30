@@ -306,17 +306,26 @@ public strictfp final class FontRasterization {
     }
 
     public strictfp static final class Scratch {
+        /** The budget the recovered TrueType path was written for (a fixed stack buffer). */
+        public static final int TRUETYPE_LIMIT = 96001;
         public int used;
         public boolean available = true;
         public final Runnable error;
+        public final int limit;
 
         public Scratch(Runnable error) {
+            this(error, TRUETYPE_LIMIT);
+        }
+
+        /** Bitmap fonts turn every pixel run into a contour, so resource packs with big font sheets need more room. */
+        public Scratch(Runnable error, int limit) {
             this.error = Objects.requireNonNull(error);
+            this.limit = limit;
         }
 
         public boolean reserve(int bytes) {
             int next = this.used + (bytes + 15 & 0xFFFFFFF0);
-            if (next >= 96001) {
+            if (next >= this.limit || next < 0) {
                 this.error.run();
                 return false;
             }
@@ -343,7 +352,7 @@ public strictfp final class FontRasterization {
                 --this.remaining;
                 return true;
             }
-            if (this.scratch.used >= 70385) {
+            if (this.scratch.used >= this.scratch.limit - 25616) {
                 this.scratch.error.run();
                 return false;
             }

@@ -25,9 +25,11 @@ implements FontGlyphCache.Source {
     private final byte[] sizes = new byte[65536];
     private final Map<Integer, BufferedImage> pages = new HashMap<Integer, BufferedImage>();
     private final Map<Integer, List<FontRasterization.Vertex>> outlines = new HashMap<Integer, List<FontRasterization.Vertex>>();
+    /** Large on purpose: a 256 px glyph sheet from a resource pack costs far more than the recovered 96 kB stack budget. */
+    private static final int SCRATCH_LIMIT = 64 * 1024 * 1024;
     private final FontRasterization.Scratch scratch = new FontRasterization.Scratch(() -> {
         throw new IllegalStateException("Game glyph scratch budget exceeded");
-    });
+    }, SCRATCH_LIMIT);
 
     public GameFontProvider(Minecraft game) throws IOException {
         this(game, false);
@@ -109,6 +111,61 @@ implements FontGlyphCache.Source {
         return new int[]{minX, minY, maxX, maxY};
     }
 
+    /**
+     * Outline of one bitmap glyph: every horizontal run of set pixels becomes one rectangle. Sheets of any resolution
+     * work: the glyph is sampled on the vanilla grid (8x8 for the ASCII sheet, 16x16 for unicode pages), a cell of the
+     * grid is set when any pixel of the matching block of the sheet is visible, so a 128 px font pack gives the same
+     * outline as the vanilla sheet instead of 256 times as many contours.
+     */
+    static List<FontRasterization.Vertex> bitmapShape(BufferedImage bitmap, int slot, boolean basic, int sizeByte, boolean bold) {
+        ArrayList<FontRasterization.Vertex> result = new ArrayList<FontRasterization.Vertex>();
+        int designWidth = basic ? 8 : 16;
+        int designHeight = designWidth;
+        int cellWidth = bitmap.getWidth() / 16;
+        int cellHeight = bitmap.getHeight() / 16;
+        int left = (slot & 0xF) * cellWidth;
+        int top = (slot >>> 4) * cellHeight;
+        int start = basic ? 0 : sizeByte >>> 4;
+        int units = basic ? 2 : 1;
+        int end = basic ? designWidth : Math.min(designWidth, (sizeByte & 0xF) + 1);
+        for (int y = 0; y < designHeight; ++y) {
+            int runStart = -1;
+            for (int x = start; x <= end; ++x) {
+                boolean set = x < end && GameFontProvider.visible(bitmap, left, top, cellWidth, cellHeight, designWidth, designHeight, x, y);
+                if (set && runStart < 0) {
+                    runStart = x;
+                } else if (!set && runStart >= 0) {
+                    int x0 = (runStart - start) * units;
+                    int x1 = (x - start) * units + (bold ? 2 : 0);
+                    int y1 = 16 - y * units;
+                    int y0 = y1 - units;
+                    result.add(new FontRasterization.Vertex(1, x0, y0, 0, 0, 0, 0));
+                    result.add(new FontRasterization.Vertex(2, x1, y0, 0, 0, 0, 0));
+                    result.add(new FontRasterization.Vertex(2, x1, y1, 0, 0, 0, 0));
+                    result.add(new FontRasterization.Vertex(2, x0, y1, 0, 0, 0, 0));
+                    result.add(new FontRasterization.Vertex(2, x0, y0, 0, 0, 0, 0));
+                    runStart = -1;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static boolean visible(BufferedImage bitmap, int left, int top, int cellWidth, int cellHeight, int designWidth, int designHeight, int x, int y) {
+        int px0 = x * cellWidth / designWidth;
+        int px1 = Math.max(px0 + 1, (x + 1) * cellWidth / designWidth);
+        int py0 = y * cellHeight / designHeight;
+        int py1 = Math.max(py0 + 1, (y + 1) * cellHeight / designHeight);
+        for (int py = py0; py < py1 && py < cellHeight; ++py) {
+            for (int px = px0; px < px1 && px < cellWidth; ++px) {
+                if (bitmap.getRGB(left + px, top + py) >>> 24 != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @Override
     public List<FontRasterization.Vertex> shape(int glyph) {
         List<FontRasterization.Vertex> existing = this.outlines.get(glyph);
@@ -138,28 +195,7 @@ implements FontGlyphCache.Source {
             catch (IOException var20) {
                 throw new IllegalStateException("Game font resource failed", var20);
             }
-            int slot = glyph & 0xFF;
-            int cellWidth = bitmap.getWidth() / 16;
-            int cellHeight = bitmap.getHeight() / 16;
-            int left = (slot & 0xF) * cellWidth;
-            int top = (slot >>> 4) * cellHeight;
-            int start = basic ? 0 : (this.sizes[glyph] & 0xFF) >>> 4;
-            int units = basic ? 2 : 1;
-            int end = basic ? cellWidth : Math.min(cellWidth, (this.sizes[glyph] & 0xF) + 1);
-            for (int y = 0; y < cellHeight; ++y) {
-                for (int x = start; x < end; ++x) {
-                    if (bitmap.getRGB(left + x, top + y) >>> 24 == 0) continue;
-                    int x0 = (x - start) * units;
-                    int x1 = x0 + units + (this.bold ? 2 : 0);
-                    int y1 = 16 - y * units;
-                    int y0 = y1 - units;
-                    result.add(new FontRasterization.Vertex(1, x0, y0, 0, 0, 0, 0));
-                    result.add(new FontRasterization.Vertex(2, x1, y0, 0, 0, 0, 0));
-                    result.add(new FontRasterization.Vertex(2, x1, y1, 0, 0, 0, 0));
-                    result.add(new FontRasterization.Vertex(2, x0, y1, 0, 0, 0, 0));
-                    result.add(new FontRasterization.Vertex(2, x0, y0, 0, 0, 0, 0));
-                }
-            }
+            result.addAll(GameFontProvider.bitmapShape(bitmap, glyph & 0xFF, basic, this.sizes[glyph] & 0xFF, this.bold));
             this.outlines.put(glyph, result);
             return result;
         }

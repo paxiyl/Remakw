@@ -3431,6 +3431,9 @@
             },
             {
               "key": "iframe_guard"
+            },
+            {
+              "key": "ping_comp"
             }
           ]
         },
@@ -3480,6 +3483,9 @@
             },
             {
               "key": "iframe_guard"
+            },
+            {
+              "key": "ping_comp"
             }
           ]
         },
@@ -3514,6 +3520,9 @@
             },
             {
               "key": "iframe_guard"
+            },
+            {
+              "key": "ping_comp"
             }
           ]
         }
