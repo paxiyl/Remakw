@@ -28,7 +28,7 @@ public class HitSelectCheck {
         for (int res : new int[]{11, 15, 20}) {
             resistance = res;
             HitSelectModule.State f = new HitSelectModule.State();
-            boolean cancel = f.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED);
+            boolean cancel = f.filter(in, false, 0, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, 10, dev.slinky.client.rotation.RecoveredRandom.SHARED);
             if (!cancel) { bad++; System.out.println("resistance " + res + " was not cancelled"); }
         }
         resistance = 5;
@@ -36,18 +36,24 @@ public class HitSelectCheck {
         // Smart mode (2): attack whenever the target is vulnerable, every single time
         for (int n = 0; n < 200; n++) {
             HitSelectModule.State sm = new HitSelectModule.State();
-            if (sm.filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart cancelled a vulnerable target"); break; }
+            if (sm.filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, 10, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart cancelled a vulnerable target"); break; }
         }
         resistance = 14;
-        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart attacked an invulnerable target"); }
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, 10, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("Smart attacked an invulnerable target"); }
         // ping compensation: with 2 ticks of ping the guard opens at resistance 12, not before 13
         ping = 2;
         resistance = 12;
-        if (new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("ping compensation did not open the guard at 12"); }
+        if (new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, true, 10, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("ping compensation did not open the guard at 12"); }
         resistance = 13;
-        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, true, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("guard did not hold at 13"); }
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, true, 10, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("guard did not hold at 13"); }
         resistance = 12;
-        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("without compensation 12 must still be held"); }
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, 10, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("without compensation 12 must still be held"); }
+        // server hit window 5 (shortened immunity): hits allowed from resistance 15 down
+        ping = 0;
+        resistance = 15;
+        if (new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, 5, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("window 5: 15 should be open"); }
+        resistance = 16;
+        if (!new HitSelectModule.State().filter(in, false, 2, false, false, 0f, 0f, 0f, 0f, false, false, false, 0f, false, true, false, 5, dev.slinky.client.rotation.RecoveredRandom.SHARED)) { bad++; System.out.println("window 5: 16 should be held"); }
         System.out.println("bad=" + bad + " historyAfter=" + s.targetHistory);
     }
 }

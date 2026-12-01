@@ -50,7 +50,9 @@ public final class StatusText {
 
     public static String label(String name, int index) {
         JsonObject row = METADATA.get(name);
-        String label = row.getAsJsonArray("labels").get(index).getAsString();
+        com.google.gson.JsonArray labels = row.getAsJsonArray("labels");
+        // a choice added after the labels were recovered must not take the overlay down: show its number
+        String label = index >= 0 && index < labels.size() ? labels.get(index).getAsString() : String.valueOf(index);
         return StatusText.render(row, 0, label);
     }
 

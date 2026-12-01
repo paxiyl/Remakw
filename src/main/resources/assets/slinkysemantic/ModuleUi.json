@@ -647,6 +647,166 @@
               "key": "require_line_of_sight"
             }
           ]
+        },
+        {
+          "values": [
+            4,
+            0
+          ],
+          "controls": [
+            {
+              "section": "Aim"
+            },
+            {
+              "key": "mode"
+            },
+            {
+              "key": "hor_speed"
+            },
+            {
+              "key": "ver_speed"
+            },
+            {
+              "key": "predict"
+            },
+            {
+              "key": "aim_randomization"
+            },
+            {
+              "section": "Multi-point"
+            },
+            {
+              "key": "hor_hitbox_correct"
+            },
+            {
+              "key": "ver_hitbox_correct"
+            },
+            {
+              "section": "Target"
+            },
+            {
+              "key": "mode_target"
+            },
+            {
+              "key": "allow_exceed_fov"
+            },
+            {
+              "key": "range"
+            },
+            {
+              "key": "fov"
+            },
+            {
+              "section": "Conditions"
+            },
+            {
+              "key": "require_sprint"
+            },
+            {
+              "key": "require_mouse_pressed"
+            },
+            {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
+              "key": "require_mouse_moved"
+            },
+            {
+              "key": "disable_on_block_break"
+            },
+            {
+              "key": "require_weapon"
+            },
+            {
+              "key": "ignore_invis"
+            },
+            {
+              "key": "require_line_of_sight"
+            }
+          ]
+        },
+        {
+          "values": [
+            4,
+            1
+          ],
+          "controls": [
+            {
+              "section": "Aim"
+            },
+            {
+              "key": "mode"
+            },
+            {
+              "key": "hor_speed"
+            },
+            {
+              "key": "ver_speed"
+            },
+            {
+              "key": "predict"
+            },
+            {
+              "key": "aim_randomization"
+            },
+            {
+              "section": "Multi-point"
+            },
+            {
+              "key": "hor_hitbox_correct"
+            },
+            {
+              "key": "ver_hitbox_correct"
+            },
+            {
+              "section": "Target"
+            },
+            {
+              "key": "mode_target"
+            },
+            {
+              "key": "sort_by"
+            },
+            {
+              "key": "range"
+            },
+            {
+              "key": "fov"
+            },
+            {
+              "section": "Conditions"
+            },
+            {
+              "key": "require_sprint"
+            },
+            {
+              "key": "require_mouse_pressed"
+            },
+            {
+              "key": "combo_aim"
+            },
+            {
+              "key": "combo_threshold"
+            },
+            {
+              "key": "require_mouse_moved"
+            },
+            {
+              "key": "disable_on_block_break"
+            },
+            {
+              "key": "require_weapon"
+            },
+            {
+              "key": "ignore_invis"
+            },
+            {
+              "key": "require_line_of_sight"
+            }
+          ]
         }
       ],
       "source": "reconstruction\\native\\verified\\surfaces\\Surface_Aim_Assist.cpp",
@@ -3434,6 +3594,9 @@
             },
             {
               "key": "ping_comp"
+            },
+            {
+              "key": "hit_window"
             }
           ]
         },
@@ -3486,6 +3649,9 @@
             },
             {
               "key": "ping_comp"
+            },
+            {
+              "key": "hit_window"
             }
           ]
         },
@@ -3523,6 +3689,9 @@
             },
             {
               "key": "ping_comp"
+            },
+            {
+              "key": "hit_window"
             }
           ]
         }

@@ -151,7 +151,7 @@ extends EvidenceModule {
                 this.state.tick(i);
             } else if (e.type == 17) {
                 this.state.history(i, this.flag("use_server_time"));
-            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), this.flag("iframe_guard"), this.flag("ping_comp"), RecoveredRandom.SHARED)) {
+            } else if (e.type == 14 && e.active && this.state.filter(i, e.reducing, this.choice("mode"), this.flag("require_sprint"), this.flag("require_weapon"), this.number("cancel_rate_air"), this.number("pause_dur"), this.number("wait_for_damage_dur"), this.number("trades_delay"), this.flag("use_server_time"), this.flag("crits_allow_reduce"), this.flag("require_damage"), this.number("cancel_rate"), this.flag("fake_swing"), this.flag("iframe_guard"), this.flag("ping_comp"), (int)this.number("hit_window"), RecoveredRandom.SHARED)) {
                 e.cancelled = true;
             }
         }
@@ -220,17 +220,22 @@ extends EvidenceModule {
             return (int)whole + (r.chance(fraction) ? 1 : 0);
         }
 
-        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, boolean iframeGuard, boolean pingComp, RecoveredRandom r) {
+        public boolean filter(Input i, boolean reducing, int mode, boolean requireSprint, boolean requireWeapon, float airRate, float pause, float waitDamage, float trades, boolean server, boolean allowReduce, boolean requireDamage, float combatRate, boolean fakeSwing, boolean iframeGuard, boolean pingComp, int window, RecoveredRandom r) {
             if (!this.ready) {
+                String why = null;
                 boolean decision;
                 if (!(requireSprint && !i.sprint() || requireWeapon && !i.weapon() || i.hitKind() == 1)) {
                     // The hurt time seen here is one trip behind the server and the attack needs a trip back: with
                     // compensation the guard opens that many ticks early so the hit lands as the invulnerability ends.
-                    if (iframeGuard && i.hitKind() == 2 && i.hitEntity() && i.targetResistance() > 10 + (pingComp ? i.pingTicks() : 0)) {
+                    int lead = pingComp ? i.pingTicks() : 0;
+                    int guardAt = 20 - Math.max(3, Math.min(10, window)) + lead; // client hurtResistantTime counts down from 20
+                    if (iframeGuard && i.hitKind() == 2 && i.hitEntity() && i.targetResistance() > guardAt) {
+                        why = "target invulnerable";
                         // In 1.8 a target keeps invulnerability frames while hurtResistantTime is above 10: a hit now
                         // deals no knockback (at most the damage difference) and still costs the attacker's sprint.
                         decision = true;
                     } else if (i.hasHit() && i.hitKind() == 0 && r.chance(airRate)) {
+                        why = "missed swing";
                         decision = true;
                     } else {
                         int threshold = State.rounded(pause, r);
@@ -261,9 +266,9 @@ extends EvidenceModule {
                             }
                         } else if (mode == 1) {
                             boolean descending;
-                            boolean window = Integer.compareUnsigned(this.targetHistory - 9, -7) < 0 || server;
+                            boolean outside = Integer.compareUnsigned(this.targetHistory - 9, -7) < 0 || server;
                             boolean bl = descending = !ground && i.fallDistance() > 0.0f;
-                            if (!(descending && window || rising && (!window || allowReduce) || !i.feetAir())) {
+                            if (!(descending && outside || rising && (!outside || allowReduce) || !i.feetAir())) {
                                 if (!(ground || descending || requireDamage && i.hurt() == 0)) {
                                     decision = true;
                                     early = true;
@@ -281,6 +286,7 @@ extends EvidenceModule {
                 } else {
                     decision = false;
                 }
+                Stats.note(decision ? (why != null ? why : "mode logic") : "allowed", i.hitKind() == 2 && i.hitEntity() ? i.targetResistance() : -1, 20 - Math.max(3, Math.min(10, window)) + (pingComp ? i.pingTicks() : 0), mode);
                 this.cancel = decision;
                 this.ready = true;
             }
@@ -298,6 +304,51 @@ extends EvidenceModule {
             this.newHurtWindow = false;
             this.cancel = false;
             this.ready = false;
+        }
+    }
+
+    /** What the last attacks did and why: print it with /slinky hitselect after a fight to see what the module decided. */
+    public static final class Stats {
+        private static final String[] LAST = new String[10];
+        private static int next;
+        private static int allowed;
+        private static int guard;
+        private static int air;
+        private static int logic;
+
+        public static synchronized void note(String result, int resistance, int threshold, int mode) {
+            if (result.equals("allowed")) {
+                ++allowed;
+            } else if (result.equals("target invulnerable")) {
+                ++guard;
+            } else if (result.equals("missed swing")) {
+                ++air;
+            } else {
+                ++logic;
+            }
+            LAST[next] = result + (resistance >= 0 ? ", target i-frames " + resistance + " (hits allowed at " + threshold + " or lower)" : ", nothing to hit") + ", mode " + mode;
+            next = (next + 1) % LAST.length;
+        }
+
+        public static synchronized java.util.List<String> report() {
+            java.util.ArrayList<String> lines = new java.util.ArrayList<String>();
+            lines.add("Hit Select: " + allowed + " attacks allowed, " + guard + " held back (target invulnerable), " + logic + " held back (mode logic), " + air + " missed swings cancelled");
+            for (int k = 0; k < LAST.length; ++k) {
+                String line = LAST[(next + k) % LAST.length];
+                if (line != null) {
+                    lines.add("  " + line);
+                }
+            }
+            return lines;
+        }
+
+        public static synchronized void clear() {
+            java.util.Arrays.fill(LAST, null);
+            next = 0;
+            allowed = 0;
+            guard = 0;
+            air = 0;
+            logic = 0;
         }
     }
 

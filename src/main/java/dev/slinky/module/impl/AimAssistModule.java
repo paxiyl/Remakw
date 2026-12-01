@@ -43,6 +43,7 @@ extends EvidenceModule {
     private EntityLivingBase pendingHitTarget;
     private int pendingHitBaseline;
     private int pendingHitTicks;
+    private final HumanTracker human = new HumanTracker(RecoveredRandom.SHARED);
     private int ticksSinceLanded;
 
     public AimAssistModule(WeaponsModule weapons) {
@@ -169,6 +170,7 @@ extends EvidenceModule {
     }
 
     private void clearTarget() {
+        this.human.reset();
         this.target = null;
         this.targetActive = false;
     }
@@ -373,6 +375,7 @@ extends EvidenceModule {
             float currentYaw = context.player().field_70177_z + RotationService.pendingYaw();
             float currentPitch = context.player().field_70125_A + RotationService.pendingPitch();
             if (!this.targetActive) {
+                this.human.reset();
                 if (this.silent) {
                     if (RotationService.storedRotationValid() && RotationService.claim(100)) {
                         float pitch;
@@ -395,6 +398,10 @@ extends EvidenceModule {
                     Vec3 current = new Vec3(context.player().field_70165_t, context.player().field_70163_u, context.player().field_70161_v);
                     Vec3 eye = RotationMath.interpolate(previous, current, fraction).func_72441_c(0.0, 1.62, 0.0);
                     float[] desired = RotationMath.angles(eye, RotationMath.interpolate(this.previousAim, this.currentAim, fraction));
+                    if (this.choice("mode") == 4) {
+                        this.humanStep(event, currentYaw, currentPitch, desired);
+                        return;
+                    }
                     float yaw = RotationMath.wrap(desired[0] - currentYaw);
                     float pitch = desired[1] - currentPitch;
                     if (this.choice("mode") == 3 && !this.flag("silent_ignore_manual_aim")) {
@@ -411,6 +418,38 @@ extends EvidenceModule {
                 }
             }
         }
+    }
+
+    /**
+     * Mode Human: {@link HumanTracker} chases the target like a hand on a mouse (reaction delay, submovements with end
+     * point noise, drift, rare lapses). Horizontal speed sets how quick the hand is, vertical speed how much of the
+     * vertical error it corrects (0 = none, like the other modes), randomization how loose it is.
+     */
+    private void humanStep(SemanticEvent event, float currentYaw, float currentPitch, float[] desired) {
+        float speed = Math.max(0.4f, Math.min(2.0f, this.number("hor_speed") / 15.0f));
+        float pitchGain = Math.max(0.0f, Math.min(1.0f, this.number("ver_speed") / 15.0f)) * 0.9f;
+        float noise = 0.5f + this.number("aim_randomization");
+        float[] step = this.human.step(currentYaw, currentPitch, desired[0], desired[1], (float)event.elapsedSeconds, speed, pitchGain, noise);
+        if (this.flag("require_mouse_moved")) {
+            step = AimAssistModule.limitToManual(step[0], step[1], RotationService.manualYaw(), RotationService.manualPitch());
+            RotationService.clearManual();
+        }
+        RotationService.add(step[0], step[1]);
+    }
+
+    /** Same rule as the other modes: with "mouse moved" the correction never exceeds what the player's own mouse did. */
+    static float[] limitToManual(float yaw, float pitch, float manualYaw, float manualPitch) {
+        float yawMagnitude = RotationMath.abs(yaw);
+        float pitchMagnitude = RotationMath.abs(pitch);
+        float manualYawMagnitude = RotationMath.abs(manualYaw);
+        float manualPitchMagnitude = RotationMath.abs(manualPitch);
+        if (manualYawMagnitude < yawMagnitude && yaw != 0.0f) {
+            yaw *= manualYawMagnitude / yawMagnitude;
+        }
+        if (manualPitchMagnitude < pitchMagnitude && pitch != 0.0f) {
+            pitch *= manualPitchMagnitude / pitchMagnitude;
+        }
+        return new float[]{yaw, pitch};
     }
 
     private void applyStep(float yaw, float pitch, float time) {

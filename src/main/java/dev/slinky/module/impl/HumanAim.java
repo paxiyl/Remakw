@@ -13,10 +13,11 @@ package dev.slinky.module.impl;
 public final class HumanAim {
     private static final float DAMPING = 0.85f;
     private static final float DEFAULT_TAU_YAW = 0.040f;
-    private static final float TAU_PITCH = 0.052f;
+    private static final float DEFAULT_TAU_PITCH = 0.052f;
     private static final float HOLD = 1.0f;
 
     private float tauYaw = DEFAULT_TAU_YAW;
+    private float tauPitch = DEFAULT_TAU_PITCH;
     private boolean active;
     private boolean holding;
     private float delayLeft;
@@ -38,6 +39,10 @@ public final class HumanAim {
     /** Time constant of the yaw target filter: a larger value averages jumpy targets (diagonal clutching). */
     public void setYawTau(float seconds) {
         this.tauYaw = Math.max(0.02f, seconds);
+    }
+
+    public void setPitchTau(float seconds) {
+        this.tauPitch = Math.max(0.015f, seconds);
     }
 
     public float speedYaw() {
@@ -86,7 +91,7 @@ public final class HumanAim {
             return new float[]{0.0f, 0.0f};
         }
         this.filteredYaw += wrap(this.heldYaw - this.filteredYaw) * (1.0f - (float) Math.exp(-dt / this.tauYaw));
-        this.filteredPitch += (this.heldPitch - this.filteredPitch) * (1.0f - (float) Math.exp(-dt / TAU_PITCH));
+        this.filteredPitch += (this.heldPitch - this.filteredPitch) * (1.0f - (float) Math.exp(-dt / this.tauPitch));
         float omegaPitch = omega * 0.85f;
         int n = Math.max(1, (int) Math.ceil(dt / 0.004f));
         float h = dt / n;

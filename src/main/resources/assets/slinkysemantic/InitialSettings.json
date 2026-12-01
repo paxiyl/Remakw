@@ -1348,6 +1348,12 @@
         "basis": "remake_default",
         "source": "Added by the remake: the hurt time you see is one trip behind the server and your attack takes another trip back, so the guard is released a ping earlier.",
         "factory_default_proved": false
+      },
+      "hit_window": {
+        "value": 10.0,
+        "basis": "remake_default",
+        "source": "Added by the remake: ticks after a hit before the server accepts the next one (half of its damage immunity, 10 on a vanilla 20 tick server). Lower it on servers with shortened immunity.",
+        "factory_default_proved": false
       }
     },
     "Weapons": {

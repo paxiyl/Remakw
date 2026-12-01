@@ -966,6 +966,11 @@
     "ping_comp": {
       "setting_rva": "0x0",
       "label": "Compensate ping"
+    },
+    "hit_window": {
+      "setting_rva": "0x0",
+      "label": "Server hit window",
+      "format": "%0.0f ticks"
     }
   },
   "Weapons": {

@@ -17,6 +17,7 @@ import dev.slinky.module.ModuleCategory;
 import dev.slinky.module.ModuleManager;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.BlockPos;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 
@@ -113,6 +114,11 @@ extends EvidenceModule {
         private int pendingAxis = -1;
         /** Moving diagonally: both horizontal speed components matter. */
         private boolean diagonal;
+        private boolean cellValid;
+        private int cellX;
+        private int cellY;
+        private int cellZ;
+        private float urgency;
         private boolean hasOrigin;
         private float originYaw;
         private float originPitch;
@@ -200,6 +206,35 @@ extends EvidenceModule {
             return new Face(point, yawValue + pitchValue);
         }
 
+        /**
+         * Does the crosshair target place the block we want? Either it is the chosen support block and face, or any other
+         * face that puts the new block into the same cell: a block can usually be placed from several neighbours, and
+         * demanding one exact face made the clutch wait while a perfectly good one was under the crosshair.
+         */
+        public static boolean accepts(BlockPos block, EnumFacing side, int x, int y, int z, boolean centered, boolean cellValid, int cellX, int cellY, int cellZ) {
+            if (block.func_177958_n() == x && block.func_177956_o() == y && block.func_177952_p() == z && centered != (side.ordinal() != 1)) {
+                return true;
+            }
+            return cellValid && block.func_177958_n() + side.func_82601_c() == cellX && block.func_177956_o() + side.func_96559_d() == cellY && block.func_177952_p() + side.func_82599_e() == cellZ;
+        }
+
+        /** The cell a click on the chosen point puts a block into: the support block moved along the face normal. */
+        public static int[] cellOf(int x, int y, int z, double[] point) {
+            double ox = point[0] - (x + 0.5);
+            double oy = point[1] - (y + 0.5);
+            double oz = point[2] - (z + 0.5);
+            double ax = Math.abs(ox);
+            double ay = Math.abs(oy);
+            double az = Math.abs(oz);
+            if (ax >= ay && ax >= az) {
+                return new int[]{x + (ox > 0.0 ? 1 : -1), y, z};
+            }
+            if (ay >= az) {
+                return new int[]{x, y + (oy > 0.0 ? 1 : -1), z};
+            }
+            return new int[]{x, y, z + (oz > 0.0 ? 1 : -1)};
+        }
+
         public void placementTick(PlacementFrame i, float cps) {
             BlockPos block;
             MovingObjectPosition hit;
@@ -210,7 +245,7 @@ extends EvidenceModule {
                 }
             }
             this.clickTimer = State.f(1400948) / cps + this.clickTimer;
-            if (i.ready() && this.placement && (hit = i.hit()) != null && hit.field_72313_a == MovingObjectPosition.MovingObjectType.BLOCK && (block = hit.func_178782_a()).func_177958_n() == this.x && block.func_177956_o() == this.y && block.func_177952_p() == this.z && this.centered != (hit.field_178784_b.ordinal() != 1)) {
+            if (i.ready() && this.placement && (hit = i.hit()) != null && hit.field_72313_a == MovingObjectPosition.MovingObjectType.BLOCK && State.accepts(block = hit.func_178782_a(), hit.field_178784_b, this.x, this.y, this.z, this.centered, this.cellValid, this.cellX, this.cellY, this.cellZ)) {
                 i.press();
                 this.lastAxis = this.pendingAxis;
                 Vec3 adjacent = ActionAccess.adjacentPosition(hit);
@@ -285,7 +320,8 @@ extends EvidenceModule {
                     float px = RotationMath.clamp((float)((double)cx + inset), (float)((double)(cx + 1) - inset), (float)(gx + (double)(sy * s.randomization)));
                     float pz = RotationMath.clamp((float)((double)cz + inset), (float)((double)(cz + 1) - inset), (float)(gz + (double)(sz * s.randomization)));
                     this.pendingAxis = -1;
-                    this.selected = new Vec3((double)px, State.d(1401024), (double)pz);
+                    // top face of the support block: the recovered code had the constant 1.0 here without the block's height
+                    this.selected = new Vec3((double)px, (double)cy + State.d(1401024), (double)pz);
                     this.x = cx;
                     this.y = cy;
                     this.z = cz;
@@ -342,6 +378,25 @@ extends EvidenceModule {
             return new double[]{x, y, z};
         }
 
+        /**
+         * How urgent the clutch is, 0..1: ticks until the feet fall to the top of the support block under vanilla gravity
+         * (3 ticks or less is 1, 9 or more is 0). Rising or far above the support is calm, about to drop below it is not.
+         */
+        public static float urgency(double feetY, double supportTop, double verticalSpeed) {
+            double y = feetY;
+            double v = verticalSpeed;
+            int ticks = 0;
+            while (y > supportTop && ticks < 12) {
+                y += v;
+                v = (v - 0.08) * 0.98;
+                ++ticks;
+            }
+            if (y > supportTop) {
+                return 0.0f;
+            }
+            return (float)Math.max(0.0, Math.min(1.0, (9.0 - ticks) / 6.0));
+        }
+
         /** How far ahead to plan, in ticks: the faster the player travels, the further the placement plan reaches. */
         public static int lead(double[] velocity) {
             double horizontal = Math.hypot(velocity[0], velocity[2]);
@@ -360,8 +415,9 @@ extends EvidenceModule {
          * once per tick but never applied as a step, so placing the next block only bends the path of a move that is
          * already under way. A tiny dead zone keeps the view still when it is already on the spot.
          */
+        /** Camera speed factor: the faster the player moves and the sooner he drops below the support, the faster the view moves. */
         public float speedScale() {
-            return this.speedScale;
+            return this.speedScale * (1.0f + 1.4f * this.urgency);
         }
 
         public void release(PlacementFrame i, float elapsed, float omega) {
@@ -381,8 +437,10 @@ extends EvidenceModule {
                 this.aim.reset();
                 return;
             }
-            this.aim.setYawTau(this.diagonal ? 0.11f : 0.04f); // diagonal: average out the two alternating aim points
-            float[] move = this.aim.step(curYaw, curPitch, this.targetYaw, this.targetPitch, omega, dt, RecoveredRandom.SHARED.interval(0.02f, 0.045f));
+            float calm = 1.0f - 0.7f * this.urgency; // urgent: the target filter gets 70 % shorter and the reaction delay goes
+            this.aim.setYawTau((this.diagonal ? 0.11f : 0.04f) * calm);
+            this.aim.setPitchTau(0.052f * calm);
+            float[] move = this.aim.step(curYaw, curPitch, this.targetYaw, this.targetPitch, omega, dt, RecoveredRandom.SHARED.interval(0.02f, 0.045f) * (1.0f - this.urgency));
             i.publish(move[0], move[1]);
         }
 
@@ -421,6 +479,7 @@ extends EvidenceModule {
                     this.diagonal = Math.hypot(sx, sz) > 0.05 && Math.min(sx, sz) > 0.4 * Math.max(sx, sz);
                     AxisAlignedBB box = i.box();
                     this.speedScale = (float)Math.max(0.8, Math.min(1.6, 0.8 + Math.hypot(motion[0], motion[2]) * 3.0));
+                    this.urgency = this.cellValid ? State.urgency(box.field_72338_b, this.cellY + 1.0, motion[1]) : 0.0f;
                     Vec3 eye = i.eye();
                     float yaw = i.yaw() + i.offsetYaw();
                     float pitch = i.pitch() + i.offsetPitch();
@@ -447,6 +506,11 @@ extends EvidenceModule {
                         }
                         this.placement = i.heldBlock();
                         if (this.placement) {
+                            int[] cell = State.cellOf(this.x, this.y, this.z, new double[]{this.selected.field_72450_a, this.selected.field_72448_b, this.selected.field_72449_c});
+                            this.cellX = cell[0];
+                            this.cellY = cell[1];
+                            this.cellZ = cell[2];
+                            this.cellValid = true;
                             if (!this.hasOrigin && !i.rotationAvailable()) {
                                 this.hasOrigin = true;
                                 this.originYaw = yaw;
@@ -521,6 +585,8 @@ extends EvidenceModule {
             this.lastAxis = -1;
             this.pendingAxis = -1;
             this.diagonal = false;
+            this.cellValid = false;
+            this.urgency = 0.0f;
             this.aim.reset();
             this.hasOrigin = false;
         }

@@ -35,7 +35,7 @@ extends CommandBase {
     }
 
     public String func_71518_a(ICommandSender sender) {
-        return "/slinky <list|toggle|settings|set|save|import>";
+        return "/slinky <list|toggle|settings|set|save|import|hitselect>";
     }
 
     public int func_82362_a() {
@@ -51,6 +51,16 @@ extends CommandBase {
             if (args.length != 0 && !"list".equalsIgnoreCase(args[0])) {
                 if ("import".equalsIgnoreCase(args[0])) {
                     this.importConfiguration(sender, args);
+                    return;
+                } else if ("hitselect".equalsIgnoreCase(args[0])) {
+                    if (args.length > 1 && "clear".equalsIgnoreCase(args[1])) {
+                        dev.slinky.module.impl.HitSelectModule.Stats.clear();
+                        SlinkyCommand.reply(sender, "hit select log cleared");
+                        return;
+                    }
+                    for (String line : dev.slinky.module.impl.HitSelectModule.Stats.report()) {
+                        SlinkyCommand.reply(sender, line);
+                    }
                     return;
                 } else if ("save".equalsIgnoreCase(args[0])) {
                     this.modules.setEnabled(this.requireModule(args, 1), this.requireModule(args, 1).isEnabled(), true);
@@ -107,7 +117,7 @@ extends CommandBase {
     public List<String> func_180525_a(ICommandSender sender, String[] args, BlockPos pos) {
         Module module;
         if (args.length == 1) {
-            return SlinkyCommand.func_71530_a((String[])args, (String[])new String[]{"list", "toggle", "settings", "set", "save", "import"});
+            return SlinkyCommand.func_71530_a((String[])args, (String[])new String[]{"list", "toggle", "settings", "set", "save", "import", "hitselect"});
         }
         if (args.length == 2) {
             ArrayList<String> ids = new ArrayList<String>();

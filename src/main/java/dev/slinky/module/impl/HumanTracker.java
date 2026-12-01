@@ -1,0 +1,193 @@
+package dev.slinky.module.impl;
+
+import dev.slinky.client.rotation.AimNoise;
+import dev.slinky.client.rotation.RecoveredRandom;
+
+/**
+ * Aim that moves like a hand on a mouse instead of like a controller.
+ *
+ * What a human does and what is modelled here:
+ * <ul>
+ * <li>Perception delay: the target is seen about 0.08 to 0.16 s late (slowly varying), so a moving target is always
+ *     chased from behind, with a partial lead on its speed.</li>
+ * <li>Intermittent control: the hand does not follow continuously, it makes submovements. Each one is a minimum-jerk
+ *     move (bell shaped speed) whose length covers about 90 % of the remaining error and whose end point is off by
+ *     noise proportional to the distance; after a short pause (60 to 140 ms) a corrective submovement follows.</li>
+ * <li>Fitts' law: a submovement takes {@code 0.09 s + 0.002 s per degree}, longer moves take longer.</li>
+ * <li>Vertical aim is worse than horizontal: more end point noise, less gain.</li>
+ * <li>Slow drift and a fast tremor of a few hundredths of a degree ride on top, and now and then attention lapses for
+ *     a fraction of a second.</li>
+ * </ul>
+ * The result is the change of the camera angles for this frame: {yaw, pitch}.
+ */
+public final class HumanTracker {
+    private static final int HISTORY = 96;
+
+    private final RecoveredRandom random;
+    private final RecoveredRandom.Gaussian gauss = new RecoveredRandom.Gaussian();
+    private final float[] times = new float[HISTORY];
+    private final float[] yaws = new float[HISTORY];
+    private final float[] pitches = new float[HISTORY];
+    private int count;
+    private int head;
+    private float clock;
+
+    private boolean moving;
+    private float moveTime;
+    private float moveLength;
+    private float planYaw;
+    private float planPitch;
+    private float emittedFraction;
+    private float holdUntil;
+    private float lapseUntil;
+    private float tremorYaw;
+    private float tremorPitch;
+    private float phase;
+
+    public HumanTracker(RecoveredRandom random) {
+        this.random = random;
+        this.phase = random.interval(0.0f, 6.2831855f);
+    }
+
+    public void reset() {
+        this.count = 0;
+        this.head = 0;
+        this.moving = false;
+        this.holdUntil = 0.0f;
+        this.lapseUntil = 0.0f;
+        this.tremorYaw = 0.0f;
+        this.tremorPitch = 0.0f;
+    }
+
+    public boolean moving() {
+        return this.moving;
+    }
+
+    private static float wrap(float angle) {
+        float a = angle % 360.0f;
+        if (a >= 180.0f) {
+            a -= 360.0f;
+        } else if (a < -180.0f) {
+            a += 360.0f;
+        }
+        return a;
+    }
+
+    private static float ease(float s) {
+        float x = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+        return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
+    }
+
+    private void push(float yaw, float pitch) {
+        // keep yaw continuous (unwrapped) so interpolation never crosses the 180 degree seam
+        if (this.count > 0) {
+            int last = (this.head + HISTORY - 1) % HISTORY;
+            yaw = this.yaws[last] + wrap(yaw - this.yaws[last]);
+        }
+        this.times[this.head] = this.clock;
+        this.yaws[this.head] = yaw;
+        this.pitches[this.head] = pitch;
+        this.head = (this.head + 1) % HISTORY;
+        this.count = Math.min(HISTORY, this.count + 1);
+    }
+
+    /** Target as it was {@code delay} seconds ago: {yaw (unwrapped), pitch}. */
+    private float[] seen(float delay) {
+        float when = this.clock - delay;
+        int newest = (this.head + HISTORY - 1) % HISTORY;
+        int previous = newest;
+        for (int k = 0; k < this.count; k++) {
+            int i = (this.head + HISTORY - 1 - k) % HISTORY;
+            if (this.times[i] <= when) {
+                int next = (i + 1) % HISTORY;
+                if (k == 0) {
+                    return new float[]{this.yaws[i], this.pitches[i]};
+                }
+                float span = this.times[next] - this.times[i];
+                float f = span <= 1.0e-6f ? 1.0f : (when - this.times[i]) / span;
+                return new float[]{this.yaws[i] + (this.yaws[next] - this.yaws[i]) * f, this.pitches[i] + (this.pitches[next] - this.pitches[i]) * f};
+            }
+            previous = i;
+        }
+        return new float[]{this.yaws[previous], this.pitches[previous]}; // history is shorter than the delay: oldest known
+    }
+
+    /**
+     * @param speed     how fast the hand is: 1 is a quick player, 0.4 slow, 2 very fast
+     * @param pitchGain how much of the vertical error is corrected (horizontal is 1)
+     * @param noise     scale of the end point noise, drift and tremor: 0 is a machine, 1 a human, 1.5 a tired human
+     */
+    public float[] step(float curYaw, float curPitch, float targetYaw, float targetPitch, float dt, float speed, float pitchGain, float noise) {
+        dt = Math.max(0.0f, Math.min(dt, 0.05f));
+        this.clock += dt;
+        float quick = Math.max(0.3f, speed);
+        if (this.count == 0) {
+            // the target has just come into view: noticing it takes a moment
+            this.holdUntil = this.clock + this.random.interval(0.08f, 0.17f) / (0.6f + 0.4f * quick);
+        }
+        this.push(targetYaw, targetPitch);
+
+        // perception delay, slowly changing
+        float latency = Math.max(0.07f, Math.min(0.17f, 0.115f + AimNoise.sample(this.clock * 0.35f + this.phase) * 0.35f)) / (0.6f + 0.4f * quick);
+        float[] seen = this.seen(latency);
+        float[] now = this.seen(0.0f);
+        float[] before = this.seen(0.12f);
+        float velYaw = (now[0] - before[0]) / 0.12f;       // target angular velocity, degrees per second
+        float velPitch = (now[1] - before[1]) / 0.12f;
+
+        float errYaw = wrap(seen[0] - curYaw);
+        float errPitch = seen[1] - curPitch;
+
+        float outYaw = 0.0f;
+        float outPitch = 0.0f;
+        if (this.moving) {
+            this.moveTime += dt;
+            float progress = Math.min(1.0f, this.moveTime / this.moveLength);
+            float fraction = ease(progress);
+            outYaw = this.planYaw * (fraction - this.emittedFraction);
+            outPitch = this.planPitch * (fraction - this.emittedFraction);
+            this.emittedFraction = fraction;
+            if (progress >= 1.0f) {
+                this.moving = false;
+                this.holdUntil = this.clock + this.random.interval(0.04f, 0.10f) / quick;
+            }
+        } else if (this.clock >= this.holdUntil && this.clock >= this.lapseUntil) {
+            float distance = (float) Math.hypot(errYaw, errPitch * pitchGain);
+            if (distance > 0.25f) {
+                // a rare lapse of attention: the hand does nothing for a moment
+                if (this.random.interval(0.0f, 1.0f) < 0.12f * dt * noise && distance < 6.0f) {
+                    this.lapseUntil = this.clock + this.random.interval(0.15f, 0.4f);
+                } else {
+                    // Aim ahead of a moving target: it has moved on during the perception delay and will move on during
+                    // the submovement; people anticipate most of it.
+                    float lead = latency + 0.8f * (0.09f + 0.002f * distance) / quick;
+                    float wantYaw = errYaw + velYaw * lead;
+                    float wantPitch = (errPitch + velPitch * lead) * pitchGain;
+                    float length = (float) Math.hypot(wantYaw, wantPitch);
+                    float ballistic = 0.88f + 0.08f * this.random.interval(0.0f, 1.0f);
+                    float sigmaYaw = (0.035f * Math.abs(wantYaw) + 0.10f) * noise;
+                    float sigmaPitch = (0.055f * Math.abs(wantPitch) + 0.14f) * noise;
+                    this.planYaw = wantYaw * ballistic + this.gauss.sample(this.random) * sigmaYaw;
+                    this.planPitch = wantPitch * ballistic + this.gauss.sample(this.random) * sigmaPitch;
+                    this.moveLength = Math.max(0.06f, Math.min(0.45f, (0.09f + 0.002f * length) / quick)) * this.random.interval(0.9f, 1.1f);
+                    this.moveTime = 0.0f;
+                    this.emittedFraction = 0.0f;
+                    this.moving = true;
+                }
+            }
+        }
+
+        // slow drift and a fast tremor, as a difference of offsets so they add no net movement
+        float driftYaw = AimNoise.sample(this.clock * 0.9f + this.phase) * 0.55f * noise;
+        float driftPitch = AimNoise.sample(this.clock * 0.8f + this.phase + 300.0f) * 0.4f * noise;
+        float shakeYaw = (float) Math.sin(this.clock * 58.0f + this.phase) * 0.035f * noise;
+        float shakePitch = (float) Math.sin(this.clock * 47.0f + this.phase * 1.7f) * 0.03f * noise;
+        float tYaw = driftYaw + shakeYaw;
+        float tPitch = driftPitch + shakePitch;
+        outYaw += tYaw - this.tremorYaw;
+        outPitch += tPitch - this.tremorPitch;
+        this.tremorYaw = tYaw;
+        this.tremorPitch = tPitch;
+        return new float[]{outYaw, outPitch};
+    }
+}

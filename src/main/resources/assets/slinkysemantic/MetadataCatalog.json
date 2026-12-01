@@ -55,7 +55,7 @@
           "default_status": "Startup initialization is not established by captured current/saved values.",
           "primary_text": null,
           "secondary_text": "Mode",
-          "option_count": 4,
+          "option_count": 5,
           "options": [
             {
               "value": 0,
@@ -72,6 +72,10 @@
             {
               "value": 3,
               "label": "Silent"
+            },
+            {
+              "value": 4,
+              "label": "Human"
             }
           ],
           "current_observation": 0,
@@ -5247,6 +5251,40 @@
           "default_status": "Added by the remake: not part of the recovered binary.",
           "current_observation": 1,
           "saved_observation": 1
+        },
+        {
+          "control": "number",
+          "key": "hit_window",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Server hit window",
+          "default": null,
+          "default_status": "Added by the remake: not part of the recovered binary.",
+          "format": "%0.0f ticks",
+          "step_observation": {
+            "value": 1.0,
+            "bits": "0x3f800000"
+          },
+          "extra_ui_parameter_observation": {
+            "value": 0.0,
+            "bits": "0x00000000"
+          },
+          "minimum_observation": {
+            "value": 3.0,
+            "bits": "0x40400000"
+          },
+          "maximum_observation": {
+            "value": 10.0,
+            "bits": "0x41200000"
+          },
+          "current_observation": {
+            "value": 10.0,
+            "bits": "0x41200000"
+          },
+          "saved_observation": {
+            "value": 10.0,
+            "bits": "0x41200000"
+          }
         }
       ]
     },
