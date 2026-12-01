@@ -13,7 +13,9 @@ import dev.slinky.client.rotation.RecoveredRandom;
  * <li>Intermittent control: the hand does not follow continuously, it makes submovements. Each one is a minimum-jerk
  *     move (bell shaped speed) whose length covers about 90 % of the remaining error and whose end point is off by
  *     noise proportional to the distance; after a short pause (60 to 140 ms) a corrective submovement follows.</li>
- * <li>Fitts' law: a submovement takes {@code 0.09 s + 0.002 s per degree}, longer moves take longer.</li>
+ * <li>Fitts' law: a submovement takes {@code 0.11 s + 0.0045 s per degree}, longer moves take longer. The constants
+ *     come from 151 camera movements measured in a 3 minute 1.8 PvP clip (median 6 degrees in 0.13 s, speed peaking
+ *     in the middle of the movement, about 4.2 ms per degree).</li>
  * <li>Vertical aim is worse than horizontal: more end point noise, less gain.</li>
  * <li>Slow drift and a fast tremor of a few hundredths of a degree ride on top, and now and then attention lapses for
  *     a fraction of a second.</li>
@@ -39,6 +41,7 @@ public final class HumanTracker {
     private float planPitch;
     private float emittedFraction;
     private float holdUntil;
+    private float acquiredAt;
     private float lapseUntil;
     private float tremorYaw;
     private float tremorPitch;
@@ -124,16 +127,16 @@ public final class HumanTracker {
         if (this.count == 0) {
             // the target has just come into view: noticing it takes a moment
             this.holdUntil = this.clock + this.random.interval(0.08f, 0.17f) / (0.6f + 0.4f * quick);
+            this.acquiredAt = this.holdUntil;
         }
         this.push(targetYaw, targetPitch);
 
         // perception delay, slowly changing
         float latency = Math.max(0.07f, Math.min(0.17f, 0.115f + AimNoise.sample(this.clock * 0.35f + this.phase) * 0.35f)) / (0.6f + 0.4f * quick);
         float[] seen = this.seen(latency);
-        float[] now = this.seen(0.0f);
-        float[] before = this.seen(0.12f);
-        float velYaw = (now[0] - before[0]) / 0.12f;       // target angular velocity, degrees per second
-        float velPitch = (now[1] - before[1]) / 0.12f;
+        float[] seenBefore = this.seen(latency + 0.12f);
+        float velYaw = (seen[0] - seenBefore[0]) / 0.12f;   // target angular velocity as perceived, degrees per second
+        float velPitch = (seen[1] - seenBefore[1]) / 0.12f;
 
         float errYaw = wrap(seen[0] - curYaw);
         float errPitch = seen[1] - curPitch;
@@ -158,9 +161,9 @@ public final class HumanTracker {
                 if (this.random.interval(0.0f, 1.0f) < 0.12f * dt * noise && distance < 6.0f) {
                     this.lapseUntil = this.clock + this.random.interval(0.15f, 0.4f);
                 } else {
-                    // Aim ahead of a moving target: it has moved on during the perception delay and will move on during
-                    // the submovement; people anticipate most of it.
-                    float lead = latency + 0.8f * (0.09f + 0.002f * distance) / quick;
+                    // The target has moved on during the perception delay; smooth pursuit (below) keeps up with its speed,
+                    // the submovement removes the position lag that the delay leaves.
+                    float lead = latency * 0.9f;
                     float wantYaw = errYaw + velYaw * lead;
                     float wantPitch = (errPitch + velPitch * lead) * pitchGain;
                     float length = (float) Math.hypot(wantYaw, wantPitch);
@@ -169,12 +172,19 @@ public final class HumanTracker {
                     float sigmaPitch = (0.055f * Math.abs(wantPitch) + 0.14f) * noise;
                     this.planYaw = wantYaw * ballistic + this.gauss.sample(this.random) * sigmaYaw;
                     this.planPitch = wantPitch * ballistic + this.gauss.sample(this.random) * sigmaPitch;
-                    this.moveLength = Math.max(0.06f, Math.min(0.45f, (0.09f + 0.002f * length) / quick)) * this.random.interval(0.9f, 1.1f);
+                    this.moveLength = Math.max(0.07f, Math.min(0.55f, (0.11f + 0.0045f * length) / quick)) * this.random.interval(0.9f, 1.1f);
                     this.moveTime = 0.0f;
                     this.emittedFraction = 0.0f;
                     this.moving = true;
                 }
             }
+        }
+
+        // Smooth pursuit: the eyes and hand follow a moving target continuously at about 90 % of its perceived speed
+        // (once it has been noticed), the submovements above only fix the position.
+        if (this.clock >= this.acquiredAt) {
+            outYaw += 0.9f * velYaw * dt;
+            outPitch += 0.9f * velPitch * pitchGain * dt;
         }
 
         // slow drift and a fast tremor, as a difference of offsets so they add no net movement

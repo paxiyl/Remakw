@@ -427,7 +427,7 @@ extends EvidenceModule {
      */
     private void humanStep(SemanticEvent event, float currentYaw, float currentPitch, float[] desired) {
         float speed = Math.max(0.4f, Math.min(2.0f, this.number("hor_speed") / 15.0f));
-        float pitchGain = Math.max(0.0f, Math.min(1.0f, this.number("ver_speed") / 15.0f)) * 0.9f;
+        float pitchGain = Math.max(0.0f, Math.min(1.0f, this.number("ver_speed") / 15.0f)) * 0.95f;
         float noise = 0.5f + this.number("aim_randomization");
         float[] step = this.human.step(currentYaw, currentPitch, desired[0], desired[1], (float)event.elapsedSeconds, speed, pitchGain, noise);
         if (this.flag("require_mouse_moved")) {
