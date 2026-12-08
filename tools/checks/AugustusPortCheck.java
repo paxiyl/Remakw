@@ -6,6 +6,8 @@ import dev.slinky.module.CoreModules;
 import dev.slinky.module.Module;
 import dev.slinky.module.ModuleManager;
 import dev.slinky.module.augustus.*;
+import dev.slinky.module.EvidenceCatalog;
+import dev.slinky.module.impl.KnockbackDisplaceModule;
 import dev.slinky.module.impl.PerfectHitModule;
 import dev.slinky.module.impl.SmartClickingModule;
 import dev.slinky.setting.BooleanSetting;
@@ -24,6 +26,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.EntityBlaze;
 import net.minecraft.client.entity.EntityOtherPlayerMP;
+import net.minecraft.util.BlockPos;
 import net.minecraft.util.MovingObjectPosition;
 
 /**
@@ -370,6 +373,186 @@ public class AugustusPortCheck {
         enable(perfect, false);
     }
 
+
+    // ---- 5. Hit delay fix of Perfect Hit + KBDisplacement ----
+    static class FakeWorld extends WorldClient {
+        static boolean wide = false;
+        FakeWorld() { super(null, null, 0, null, null); }
+        @Override public boolean func_175623_d(BlockPos p) {
+            if (wide) return false;
+            return !(p.func_177956_o() == 64 && p.func_177958_n() >= -1 && p.func_177958_n() <= 1 && p.func_177952_p() >= -1 && p.func_177952_p() <= 12);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object call(Object o, String name, Object... args) throws Exception {
+        for (java.lang.reflect.Method m : o.getClass().getDeclaredMethods()) {
+            if (m.getName().equals(name) && m.getParameterTypes().length == args.length) { m.setAccessible(true); return m.invoke(o, args); }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    static Object get(Object o, String name) throws Exception {
+        Field f = o.getClass().getDeclaredField(name); f.setAccessible(true); return f.get(o);
+    }
+
+    static void put(Object o, String name, Object v) throws Exception {
+        Field f = o.getClass().getDeclaredField(name); f.setAccessible(true); f.set(o, v);
+    }
+
+    static boolean near(double a, double b) { return Math.abs(a - b) < 1e-9 * Math.max(1.0, Math.abs(b)); }
+
+    static void hitDelayFix() throws Exception {
+        enable(perfect, true);
+        setFlag(perfect, "no_hit_delay_after_miss", true);
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 10);
+        perfect.afterClick(ctx, 0);
+        check(dev.slinky.client.MinecraftFields.leftClickCounter(mc) == 0, "a miss (counter 0 -> 10 inside clickMouse) is reset to 0");
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 10);
+        perfect.afterClick(ctx, 4);
+        check(dev.slinky.client.MinecraftFields.leftClickCounter(mc) == 10, "a click that was blocked by the delay (counter was 4) must not clear it");
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 7);
+        perfect.afterClick(ctx, 0);
+        check(dev.slinky.client.MinecraftFields.leftClickCounter(mc) == 7, "only the vanilla miss value 10 is reset");
+        setFlag(perfect, "no_hit_delay_after_miss", false);
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 10);
+        perfect.afterClick(ctx, 0);
+        check(dev.slinky.client.MinecraftFields.leftClickCounter(mc) == 10, "setting off keeps vanilla behaviour");
+        setFlag(perfect, "no_hit_delay_after_miss", true);
+        enable(perfect, false);
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 0);
+    }
+
+    static void knockbackDisplace() throws Exception {
+        // golden values: independent Python transcription of the Augustus source (see CHANGES.md)
+        KnockbackTrajectory.Ground g = (x, y, z) -> !(y == 64 && x >= -1 && x <= 1 && z >= -1 && z <= 3);
+        Object[][] sims = {
+            {0.0f, true, 1.0978026755131682, 44.78182598598872, 11.968497799427466, 722.0},
+            {90.0f, true, -4.1860763953221145, 44.78182598598872, 6.68461872859218, 678.0},
+            {180.0f, false, 0.9606929837184116, 64.56513093404666, 1.6528617256244733, 21.0},
+            {270.0f, true, 6.381681746348454, 44.78182598598872, 6.684618728592176, 700.0}};
+        for (Object[] c : sims) {
+            KnockbackTrajectory.Result r = KnockbackTrajectory.simulate(g, 0.0, -1.0, 0.5, 65.0, 2.5, 0.0, 0.0, 0.0, 0.6, ((Float)c[0]).floatValue(), 20);
+            check(r.fallsOffEdge == (Boolean)c[1] && near(r.endX, (Double)c[2]) && near(r.endY, (Double)c[3]) && near(r.endZ, (Double)c[4]) && near(r.dropScore, (Double)c[5]), "simulateKnockback yaw " + c[0] + " -> " + r.fallsOffEdge + " " + r.endX + " " + r.endY + " " + r.endZ + " " + r.dropScore);
+        }
+        KnockbackTrajectory.Result moving = KnockbackTrajectory.simulate(g, 1.0, 2.0, 0.5, 65.0, 2.5, 0.1, -0.0784, -0.05, 0.6, 200.0f, 20);
+        check(!moving.fallsOffEdge && near(moving.endX, 0.014581268705770707) && near(moving.endY, 64.63333585646681) && near(moving.endZ, 0.8356603214702663) && near(moving.dropScore, 19.0), "simulateKnockback with target motion");
+        check(Math.abs(KnockbackTrajectory.angleDelta(0, -1, 0.5, 2.5, 90.0f) - 56.365571649365975) < 1e-4 && Math.abs(KnockbackTrajectory.angleDelta(0, -1, 0.5, 2.5, 0.0f) - 4.517473515986134) < 1e-4 && KnockbackTrajectory.angleDelta(3, 4, 1, 2, 135.0f) < 1e-4 && KnockbackTrajectory.angleDelta(0, 0, 0, 0, 30.0f) == 0.0f, "calculateKnockbackAngleDelta " + KnockbackTrajectory.angleDelta(0, -1, 0.5, 2.5, 90.0f) + " " + KnockbackTrajectory.angleDelta(0, -1, 0.5, 2.5, 0.0f) + " " + KnockbackTrajectory.angleDelta(3, 4, 1, 2, 135.0f));
+        check(KnockbackTrajectory.wrap180(190.0f) == -170.0f && KnockbackTrajectory.wrap180(-190.0f) == 170.0f && KnockbackTrajectory.wrap180(180.0f) == -180.0f && KnockbackTrajectory.wrap180(720.0f) == 0.0f, "wrapAngleTo180");
+        enemy.field_70130_N = 0.6f;
+        double[] np = EntityPick.nearestPointAt(3.0, 70.0, -2.0, enemy, 1.8, 0.0, 64.0, 0.0);
+        double half = (double)(0.6f / 2.0f) + (double)0.1f;
+        check(near(np[0], half) && near(np[1], 64.0 + 1.8 + (double)0.1f) && near(np[2], -half), "nearest point on the displaced hit box: " + Arrays.toString(np));
+        np = EntityPick.nearestPointAt(0.05, 64.5, 0.0, enemy, 1.8, 0.0, 64.0, 0.0);
+        check(np[0] == 0.05 && np[1] == 64.5 && np[2] == 0.0, "an eye inside the box is its own nearest point");
+
+        KnockbackDisplaceModule kbd = (KnockbackDisplaceModule)mm.find("knockbackdisplace");
+        check(kbd != null, "module registered");
+        check(EvidenceCatalog.priority("Knockback Displace", 40) < EvidenceCatalog.priority("Smart Clicking", 40) && EvidenceCatalog.priority("Smart Clicking", 40) < EvidenceCatalog.priority("Perfect Hit", 40), "click event order PerfectHit, SmartClicking, KBDisplacement (Augustus priorities 99999, 100000, 100010)");
+        // predicted position
+        enemy.field_70165_t = 0.5; enemy.field_70163_u = 65.0; enemy.field_70161_v = 0.5;
+        double[] pp = KnockbackDisplaceModule.predictedPosition(enemy);
+        check(pp[0] == 0.5 && pp[1] == 65.0 && pp[2] == 0.5, "no interpolation pending: predicted = current position");
+        setInt(enemy, EntityOtherPlayerMP.class, "field_71184_b", 3);
+        setDouble(enemy, EntityOtherPlayerMP.class, "field_71185_c", 3.5);
+        setDouble(enemy, EntityOtherPlayerMP.class, "field_71182_d", 65.0);
+        setDouble(enemy, EntityOtherPlayerMP.class, "field_71183_e", -2.5);
+        pp = KnockbackDisplaceModule.predictedPosition(enemy);
+        check(near(pp[0], 0.5 + 3.0 / 3.0) && pp[1] == 65.0 && near(pp[2], 0.5 - 3.0 / 3.0), "interpolating entity: position + (target - position) / steps: " + Arrays.toString(pp));
+        setInt(enemy, EntityOtherPlayerMP.class, "field_71184_b", 0);
+
+        // dynamic mode against a fake world
+        World0.install();
+        enemy.field_70130_N = 0.6f;
+        enemy.field_70159_w = 0.0; enemy.field_70181_x = 0.0; enemy.field_70179_y = 0.0;
+        enemy.field_70165_t = 0.5; enemy.field_70163_u = 65.0; enemy.field_70161_v = 0.5;
+        me.field_70165_t = 0.0; me.field_70163_u = 65.0; me.field_70161_v = -1.0; me.field_70177_z = 10.0f;
+        double[] target = {0.5, 65.0, 0.5};
+        Float best = (Float)call(kbd, "dynamicYaw", ctx, enemy, target);
+        check(best != null && best.floatValue() == -112.5f, "dynamic: yaw with the largest drop that falls off the edge (expected -112.5), got " + best);
+        me.field_70161_v = 3.0;
+        best = (Float)call(kbd, "dynamicYaw", ctx, enemy, target);
+        check(best != null && best.floatValue() == 135.0f, "dynamic, other side (expected 135), got " + best);
+        FakeWorld.wide = true;
+        check(call(kbd, "dynamicYaw", ctx, enemy, target) == null, "dynamic: nothing falls off -> no yaw");
+        FakeWorld.wide = false;
+        // mode / fallback selection
+        ((dev.slinky.setting.ChoiceSetting)kbd.findSetting("mode")).set(1);
+        ((dev.slinky.setting.ChoiceSetting)kbd.findSetting("dynamic_fallback_mode")).set(1);
+        setRange(kbd, "yaw_offset", 90, 90);
+        me.field_70161_v = 3.0;
+        FakeWorld.wide = true;
+        check(call(kbd, "computeDisplacementYaw", ctx, enemy, target) == null, "dynamic with fallback None and no edge: no displacement");
+        ((dev.slinky.setting.ChoiceSetting)kbd.findSetting("dynamic_fallback_mode")).set(0);
+        Float fb = (Float)call(kbd, "computeDisplacementYaw", ctx, enemy, target);
+        check(fb != null && fb.floatValue() == 100.0f, "dynamic with fallback Constant: player yaw 10 + offset 90 = 100, got " + fb);
+        FakeWorld.wide = false;
+        ((dev.slinky.setting.ChoiceSetting)kbd.findSetting("mode")).set(0);
+        setRange(kbd, "yaw_offset", -100, -80);
+        me.field_70177_z = 170.0f;
+        for (int i = 0; i < 50; i++) {
+            float y = ((Float)call(kbd, "computeDisplacementYaw", ctx, enemy, target)).floatValue();
+            float d = KnockbackTrajectory.wrap180(y - 170.0f);
+            check(y >= -180.0f && y < 180.0f && d >= -100.0f && d <= -80.0f, "constant yaw wraps to [-180,180) and stays 80..100 deg to the left: " + y);
+        }
+        setRange(kbd, "yaw_offset", 80, 100);
+        me.field_70177_z = 0.0f;
+
+        // click handling: the forced attack of the tick after a displacement
+        enable(kbd, true);
+        look(enemy, 10);
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 7);
+        put(kbd, "pendingForceAttack", Boolean.TRUE);
+        SemanticEvent e = click(kbd, 0, 0);
+        check(e.leftClicks == 1 && dev.slinky.client.MinecraftFields.leftClickCounter(mc) == 0 && !(Boolean)get(kbd, "pendingForceAttack"), "force attack after displacement: one click added, miss delay cleared");
+        put(kbd, "pendingForceAttack", Boolean.TRUE);
+        e = click(kbd, 0, 1);
+        check(e.leftClicks == 0 && !(Boolean)get(kbd, "pendingForceAttack"), "a real click this tick: nothing forced");
+        put(kbd, "pendingForceAttack", Boolean.TRUE);
+        e = click(kbd, 2, 0);
+        check(e.leftClicks == 2, "clicks of other modules count as clicks: nothing forced");
+        put(kbd, "pendingForceAttack", Boolean.TRUE);
+        setFlag(kbd, "force_attack", false);
+        check(click(kbd, 0, 0).leftClicks == 0, "force attack off");
+        setFlag(kbd, "force_attack", true);
+        put(kbd, "pendingForceAttack", Boolean.TRUE);
+        look(null, 0);
+        check(click(kbd, 0, 0).leftClicks == 0, "nothing under the crosshair: nothing forced");
+        put(kbd, "pendingForceAttack", Boolean.FALSE);
+        look(enemy, 10);
+        check(click(kbd, 0, 0).leftClicks == 0 && !(Boolean)get(kbd, "pendingForceAttack"), "no displacement pending: nothing happens");
+        put(kbd, "displacing", Boolean.TRUE);
+        check(click(kbd, 0, 0).leftClicks == 0 && (Boolean)get(kbd, "pendingForceAttack"), "displaced tick arms the forced attack for the next tick");
+        put(kbd, "displacing", Boolean.FALSE);
+        // a click within 250 ms blocks the idle trigger
+        put(kbd, "pendingForceAttack", Boolean.FALSE);
+        click(kbd, 0, 1);
+        check(call(kbd, "findTargetEntity", ctx) == null, "clicked just now: the idle trigger does not fire");
+        setFlag(kbd, "only_at_aim_target", true);
+        check(call(kbd, "findTargetEntity", ctx) == null, "only at aim target: no aim assist target -> none");
+        setFlag(kbd, "only_at_aim_target", false);
+        // the click phase hands the forced click to vanilla
+        put(kbd, "pendingForceAttack", Boolean.TRUE);
+        look(enemy, 10);
+        dev.slinky.client.MinecraftFields.setLeftClickCounter(mc, 9);
+        ClickState.setPressTime(attack, 0);
+        GameHooks.clickPhase();
+        check(ClickState.pressTime(attack) == 1 && dev.slinky.client.MinecraftFields.leftClickCounter(mc) == 0, "clickPhase: forced attack reaches the vanilla click loop");
+        ClickState.setPressTime(attack, 2);
+        GameHooks.clickPhase();
+        check(ClickState.pressTime(attack) == 2, "clickPhase with KBDisplacement on keeps real presses");
+        enable(kbd, false);
+        look(null, 0);
+    }
+
+    // Installs FakeWorld as the client world.
+    static class World0 {
+        static void install() throws Exception {
+            FakeWorld w = alloc(FakeWorld.class);
+            set(mc, Minecraft.class, "field_71441_e", w);
+        }
+    }
+
     public static void main(String[] a) throws Exception {
         Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); f.setAccessible(true); U = (sun.misc.Unsafe)f.get(null);
         helpers();
@@ -378,6 +561,8 @@ public class AugustusPortCheck {
         perfectHit();
         smartClicking();
         clickPhase();
+        hitDelayFix();
+        knockbackDisplace();
         System.out.println("bad=" + bad);
     }
 }

@@ -5792,7 +5792,7 @@
     {
       "module": "Knockback Displace",
       "gates": [
-        "direction"
+        "mode"
       ],
       "variants": [
         {
@@ -5804,31 +5804,28 @@
               "section": "Main"
             },
             {
-              "key": "direction"
+              "key": "mode"
             },
             {
-              "key": "cooldown"
+              "key": "yaw_offset"
             },
             {
-              "key": "angle"
+              "key": "pitch_offset"
+            },
+            {
+              "key": "max_hurt_time"
+            },
+            {
+              "key": "force_attack"
+            },
+            {
+              "key": "only_at_aim_target"
             },
             {
               "key": "hide_rotation"
             },
             {
-              "section": "Condition"
-            },
-            {
-              "key": "require_no_kb"
-            },
-            {
-              "key": "require_weapon"
-            },
-            {
-              "key": "require_kb_enchant"
-            },
-            {
-              "key": "require_facing_away"
+              "key": "debug"
             }
           ]
         },
@@ -5841,148 +5838,37 @@
               "section": "Main"
             },
             {
-              "key": "direction"
+              "key": "mode"
             },
             {
-              "key": "cooldown"
+              "key": "yaw_offset"
             },
             {
-              "key": "angle"
+              "key": "min_fall_down_distance"
             },
             {
-              "key": "hide_rotation"
+              "key": "candidates"
             },
             {
-              "section": "Condition"
+              "key": "dynamic_fallback_mode"
             },
             {
-              "key": "require_no_kb"
+              "key": "pitch_offset"
             },
             {
-              "key": "require_weapon"
+              "key": "max_hurt_time"
             },
             {
-              "key": "require_kb_enchant"
+              "key": "force_attack"
             },
             {
-              "key": "require_facing_away"
-            }
-          ]
-        },
-        {
-          "values": [
-            2
-          ],
-          "controls": [
-            {
-              "section": "Main"
-            },
-            {
-              "key": "direction"
-            },
-            {
-              "key": "cooldown"
-            },
-            {
-              "key": "angle"
+              "key": "only_at_aim_target"
             },
             {
               "key": "hide_rotation"
             },
             {
-              "section": "Condition"
-            },
-            {
-              "key": "require_no_kb"
-            },
-            {
-              "key": "require_weapon"
-            },
-            {
-              "key": "require_kb_enchant"
-            },
-            {
-              "key": "require_facing_away"
-            }
-          ]
-        },
-        {
-          "values": [
-            3
-          ],
-          "controls": [
-            {
-              "section": "Main"
-            },
-            {
-              "key": "direction"
-            },
-            {
-              "key": "use_last_strafe"
-            },
-            {
-              "key": "cooldown"
-            },
-            {
-              "key": "angle"
-            },
-            {
-              "key": "hide_rotation"
-            },
-            {
-              "section": "Condition"
-            },
-            {
-              "key": "require_no_kb"
-            },
-            {
-              "key": "require_weapon"
-            },
-            {
-              "key": "require_kb_enchant"
-            },
-            {
-              "key": "require_facing_away"
-            }
-          ]
-        },
-        {
-          "values": [
-            4
-          ],
-          "controls": [
-            {
-              "section": "Main"
-            },
-            {
-              "key": "direction"
-            },
-            {
-              "key": "use_last_strafe"
-            },
-            {
-              "key": "cooldown"
-            },
-            {
-              "key": "angle"
-            },
-            {
-              "key": "hide_rotation"
-            },
-            {
-              "section": "Condition"
-            },
-            {
-              "key": "require_no_kb"
-            },
-            {
-              "key": "require_weapon"
-            },
-            {
-              "key": "require_kb_enchant"
-            },
-            {
-              "key": "require_facing_away"
+              "key": "debug"
             }
           ]
         }
@@ -6080,6 +5966,9 @@
             },
             {
               "key": "force_perfect_hit_clicks"
+            },
+            {
+              "key": "no_hit_delay_after_miss"
             },
             {
               "section": "CPS"

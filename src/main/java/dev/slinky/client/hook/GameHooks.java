@@ -289,7 +289,7 @@ public final class GameHooks {
         modules.dispatch(new SemanticEvent(41));
         net.minecraft.client.settings.KeyBinding attack = modules.context().minecraft().field_71474_y.field_74312_F;
         SemanticEvent event = new SemanticEvent(40);
-        boolean takeOver = GameHooks.enabled("perfecthit") || GameHooks.enabled("smartclicking");
+        boolean takeOver = GameHooks.enabled("perfecthit") || GameHooks.enabled("smartclicking") || GameHooks.enabled("knockbackdisplace");
         if (takeOver) {
             event.leftClicks = Math.max(0, ClickState.pressTime(attack));
             ClickState.setPressTime(attack, 0);
@@ -318,6 +318,7 @@ public final class GameHooks {
         if (!use) {
             ClickState.clickExecuted();
             combat.prepare(modules.context());
+            clickCounterBefore = MinecraftFields.leftClickCounter(modules.context().minecraft());
         }
         SemanticEvent event = combat.event(14, use);
         modules.dispatch(event);
@@ -330,8 +331,17 @@ public final class GameHooks {
         return event.cancelled;
     }
 
+    /** {@code leftClickCounter} when the current {@code clickMouse} started (see {@link #afterInteraction}). */
+    private static int clickCounterBefore;
+
     public static void afterInteraction(boolean use) {
         if (modules != null) {
+            if (!use) {
+                Module perfectHit = modules.find("perfecthit");
+                if (perfectHit instanceof dev.slinky.module.impl.PerfectHitModule && perfectHit.isEnabled()) {
+                    ((dev.slinky.module.impl.PerfectHitModule)perfectHit).afterClick(modules.context(), clickCounterBefore);
+                }
+            }
             modules.dispatch(combat.event(15, use));
             if (use) {
                 PlacementSelection.consume(modules.context());

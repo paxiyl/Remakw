@@ -2009,6 +2009,58 @@
     "require_facing_away": {
       "setting_rva": "0x2f6040",
       "label": "Target facing away"
+    },
+    "mode": {
+      "setting_rva": "0x0",
+      "label": "Mode",
+      "flag": 0
+    },
+    "yaw_offset": {
+      "setting_rva": "0x0",
+      "label": "Yaw offset",
+      "format": "%0.0f",
+      "pair_format": "%0.0f - %0.0f"
+    },
+    "min_fall_down_distance": {
+      "setting_rva": "0x0",
+      "label": "Min fall down distance",
+      "format": "%0.0f"
+    },
+    "candidates": {
+      "setting_rva": "0x0",
+      "label": "Candidates",
+      "format": "%0.0f"
+    },
+    "dynamic_fallback_mode": {
+      "setting_rva": "0x0",
+      "label": "Fallback mode",
+      "flag": 0
+    },
+    "pitch_offset": {
+      "setting_rva": "0x0",
+      "label": "Pitch offset",
+      "format": "%0.2f",
+      "pair_format": "%0.2f - %0.2f"
+    },
+    "force_attack": {
+      "setting_rva": "0x0",
+      "label": "Force attack",
+      "flag": 0
+    },
+    "only_at_aim_target": {
+      "setting_rva": "0x0",
+      "label": "Only at aim assist target",
+      "flag": 0
+    },
+    "max_hurt_time": {
+      "setting_rva": "0x0",
+      "label": "Max hurt time",
+      "format": "%0.0f"
+    },
+    "debug": {
+      "setting_rva": "0x0",
+      "label": "Debug",
+      "flag": 0
     }
   },
   "Block In": {
@@ -2118,6 +2170,11 @@
     "force_perfect_hit_clicks": {
       "setting_rva": "0x0",
       "label": "Force perfect hit clicks",
+      "flag": 0
+    },
+    "no_hit_delay_after_miss": {
+      "setting_rva": "0x0",
+      "label": "No hit delay after a miss",
       "flag": 0
     }
   },

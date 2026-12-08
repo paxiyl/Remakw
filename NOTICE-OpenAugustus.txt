@@ -1,4 +1,4 @@
-OpenAugustus port: PerfectHit and SmartClicking
+OpenAugustus port: PerfectHit, SmartClicking and KBDisplacement
 ================================================
 
 Module logic in src/main/java/dev/slinky/module/augustus/ and
@@ -18,3 +18,9 @@ Whoever distributes this repository or the built jar decides whether that is acc
 The only place the original source is used directly is tools/checks/AugustusPortCheck.java, which compares
 the ported helpers against checksums of the output of the original classes on fixed inputs
 (no original code is stored in this repository).
+
+KBDisplacement (src/main/java/dev/slinky/module/impl/KnockbackDisplaceModule.java and
+src/main/java/dev/slinky/module/augustus/{KnockbackTrajectory,PlayerMotion,EntityPick}.java) re-implements
+net.augustus.modules.combat.KBDisplacement, its Constant/Dynamic modes, KnockbackTrajectoryUtil, the position
+part of PlayerUtil.predictPlayerPosition and the entity part of RayTraceUtil.rayTrace under the same terms as
+above. The Perfect Hit hit delay fix mirrors the "Default" mode of net.augustus.modules.misc.Fixes.

@@ -1,6 +1,7 @@
 package dev.slinky.module.impl;
 
 import dev.slinky.client.ClientContext;
+import dev.slinky.client.MinecraftFields;
 import dev.slinky.client.SemanticEvent;
 import dev.slinky.module.EvidenceModule;
 import dev.slinky.module.ModuleCategory;
@@ -125,5 +126,17 @@ extends EvidenceModule {
 
     private int adjustClickCount(ClientContext c, int n) {
         return this.shouldReduceCpsForTarget(c) ? 0 : n;
+    }
+
+    /**
+     * Called after every {@code clickMouse}. Augustus ships its Fixes module switched on with hit delay fix "Default":
+     * a swing that hits nothing sets {@code leftClickCounter} to 10 in vanilla (every click of the next ten ticks is
+     * silently dropped) and Augustus sets it back to 0 on the spot. Without that, one missed swing is enough to lose the
+     * click that Perfect Hit times for the first hittable tick - the "Lost Hit" Augustus' debug module reports.
+     */
+    public void afterClick(ClientContext c, int counterBefore) {
+        if (this.flag("no_hit_delay_after_miss") && counterBefore <= 0 && MinecraftFields.leftClickCounter(c.minecraft()) == 10) {
+            MinecraftFields.setLeftClickCounter(c.minecraft(), 0);
+        }
     }
 }

@@ -2800,6 +2800,72 @@
         "basis": "imported_saved_configuration_observation",
         "source": "MetadataCatalog.json: Knockback Displace.require_facing_away.saved_observation",
         "factory_default_proved": false
+      },
+      "mode": {
+        "value": "Constant",
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.Mode (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "yaw_offset": {
+        "value": {
+          "min": 80.0,
+          "max": 100.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.YawOffset (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "min_fall_down_distance": {
+        "value": 20.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.MinFallDownDistance (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "candidates": {
+        "value": 16.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.Candidates (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "dynamic_fallback_mode": {
+        "value": "Constant",
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.DynamicFallbackMode (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "pitch_offset": {
+        "value": {
+          "min": -5.0,
+          "max": 5.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.PitchOffset (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "force_attack": {
+        "value": true,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.ForceAttack (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "only_at_aim_target": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.OnlyAtKillAuraTarget (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "max_hurt_time": {
+        "value": 0.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.MaxHurtTime (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "debug": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus KBDisplacement.Debug (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
       }
     },
     "Block In": {
@@ -2945,6 +3011,12 @@
         "value": false,
         "basis": "ported_default",
         "source": "Ported from OpenAugustus PerfectHit.ForcePerfectHitClicks (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "no_hit_delay_after_miss": {
+        "value": true,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus Fixes (HitDelayFixMode Default, toggled on at client init) (constructor default). Not a Slinky factory default.",
         "factory_default_proved": false
       }
     },

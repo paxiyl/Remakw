@@ -19,6 +19,7 @@ public final class RandomizedRange {
     private final RangeSetting range;
     private final BooleanSetting notInARow;
     private int lastIntValue = 0;
+    private double lastDoubleValue = 0.0;
     private double seenLower = Double.NaN;
     private double seenUpper = Double.NaN;
 
@@ -98,5 +99,38 @@ public final class RandomizedRange {
 
     public double nextSecureValue() {
         return this.nextSecureInt();
+    }
+
+    private double sampleRawDouble() {
+        double min = this.lower(false);
+        double max = this.upper(false);
+        if (min == max) {
+            return min;
+        }
+        if (min > max) {
+            double swap = min;
+            min = max;
+            max = swap;
+        }
+        return min + (max - min) * Rand.source.nextDouble();
+    }
+
+    /**
+     * Decimal path ({@code decimalPlaces > 0}): uniform value in {@code [min, max]}; with NotInARow on, a draw
+     * equal to the previous one is redrawn up to 30 times (Augustus {@code sampleDoubleAvoidingRepeat}).
+     */
+    public double nextDecimal() {
+        double previous = this.lastDoubleValue;
+        double value = this.sampleRawDouble();
+        boolean avoid = this.notInARow != null && this.notInARow.isEnabled() && this.lower(false) != this.upper(false) && value == previous;
+        for (int i = 0; i < 30 && avoid && value == previous; ++i) {
+            value = this.sampleRawDouble();
+        }
+        this.lastDoubleValue = value;
+        return value;
+    }
+
+    public double getLastDecimal() {
+        return this.lastDoubleValue;
     }
 }

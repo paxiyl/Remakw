@@ -11632,6 +11632,11 @@
           "category_numeric": 0,
           "callbacks": [
             {
+              "event": 0,
+              "rva": "0x0",
+              "priority_signed": 0
+            },
+            {
               "event": 3,
               "rva": "0x4a520",
               "priority_signed": 0
@@ -11642,19 +11647,14 @@
               "priority_signed": -1000
             },
             {
-              "event": 14,
-              "rva": "0x4a560",
-              "priority_signed": 1000
-            },
-            {
-              "event": 15,
-              "rva": "0x4a7d0",
-              "priority_signed": 0
-            },
-            {
               "event": 18,
               "rva": "0x4a800",
               "priority_signed": 1000
+            },
+            {
+              "event": 40,
+              "rva": "0x0",
+              "priority_signed": -100010
             }
           ],
           "metadata_pointer_slots": {}
@@ -11828,6 +11828,204 @@
           "label": "Target facing away",
           "default": null,
           "default_status": "Startup initialization is not established by captured current/saved values.",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "choice",
+          "key": "mode",
+          "setting_rva": "0x0",
+          "type": "choice",
+          "label": "Mode",
+          "option_count": 2,
+          "options": [
+            {
+              "value": 0,
+              "label": "Constant"
+            },
+            {
+              "value": 1,
+              "label": "Dynamic"
+            }
+          ],
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "yaw_offset",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "Yaw offset",
+          "format": "%0.0f",
+          "pair_format": "%0.0f - %0.0f",
+          "minimum_observation": {
+            "value": -180.0
+          },
+          "maximum_observation": {
+            "value": 180.0
+          },
+          "current_observation": [
+            {
+              "value": 80.0
+            },
+            {
+              "value": 100.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 80.0
+            },
+            {
+              "value": 100.0
+            }
+          ]
+        },
+        {
+          "control": "number",
+          "key": "min_fall_down_distance",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Min fall down distance",
+          "format": "%0.0f",
+          "step_observation": {
+            "value": 1.0
+          },
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 100.0
+          },
+          "current_observation": {
+            "value": 20.0
+          },
+          "saved_observation": {
+            "value": 20.0
+          }
+        },
+        {
+          "control": "number",
+          "key": "candidates",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Candidates",
+          "format": "%0.0f",
+          "step_observation": {
+            "value": 1.0
+          },
+          "minimum_observation": {
+            "value": 4.0
+          },
+          "maximum_observation": {
+            "value": 36.0
+          },
+          "current_observation": {
+            "value": 16.0
+          },
+          "saved_observation": {
+            "value": 16.0
+          }
+        },
+        {
+          "control": "choice",
+          "key": "dynamic_fallback_mode",
+          "setting_rva": "0x0",
+          "type": "choice",
+          "label": "Fallback mode",
+          "option_count": 2,
+          "options": [
+            {
+              "value": 0,
+              "label": "Constant"
+            },
+            {
+              "value": 1,
+              "label": "None"
+            }
+          ],
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "pitch_offset",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "Pitch offset",
+          "format": "%0.2f",
+          "pair_format": "%0.2f - %0.2f",
+          "minimum_observation": {
+            "value": -90.0
+          },
+          "maximum_observation": {
+            "value": 90.0
+          },
+          "current_observation": [
+            {
+              "value": -5.0
+            },
+            {
+              "value": 5.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": -5.0
+            },
+            {
+              "value": 5.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "force_attack",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Force attack",
+          "current_observation": 1,
+          "saved_observation": 1
+        },
+        {
+          "control": "boolean",
+          "key": "only_at_aim_target",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Only at aim assist target",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "number",
+          "key": "max_hurt_time",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Max hurt time",
+          "format": "%0.0f",
+          "step_observation": {
+            "value": 1.0
+          },
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 4.0
+          },
+          "current_observation": {
+            "value": 0.0
+          },
+          "saved_observation": {
+            "value": 0.0
+          }
+        },
+        {
+          "control": "boolean",
+          "key": "debug",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Debug",
           "current_observation": 0,
           "saved_observation": 0
         }
@@ -12272,6 +12470,15 @@
           "label": "Force perfect hit clicks",
           "current_observation": 0,
           "saved_observation": 0
+        },
+        {
+          "control": "boolean",
+          "key": "no_hit_delay_after_miss",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "No hit delay after a miss",
+          "current_observation": 1,
+          "saved_observation": 1
         }
       ]
     },
