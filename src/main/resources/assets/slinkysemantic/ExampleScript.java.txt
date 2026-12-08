@@ -1,0 +1,22 @@
+// Example script: prints your horizontal speed in chat on an interval.
+// Drop this file in the scripts folder, press Load scripts, then enable "SpeedPrint" on the Scripts tab.
+int ticks;
+
+void onLoad() {
+    modules.registerDescription("Prints your speed in chat.");
+    modules.registerSlider("Interval", " s", 1, 1, 10, 1);
+    modules.registerButton("Print", true);
+}
+
+void onEnable() {
+    ticks = 0;
+}
+
+void onPreUpdate() {
+    if (++ticks < (int) (modules.getSlider(scriptName, "Interval") * 20)) return;
+    ticks = 0;
+    if (!modules.getButton(scriptName, "Print")) return;
+    Vec3 motion = client.getMotion();
+    double speed = Math.sqrt(motion.x * motion.x + motion.z * motion.z) * 20.0;
+    client.print("&7speed: &b" + util.round(speed, 2) + " &7blocks/s");
+}

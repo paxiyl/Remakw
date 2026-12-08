@@ -1,0 +1,16 @@
+[
+{
+  "modid": "slinkysemantic",
+  "name": "Slinky Remake",
+  "description": "Fan-made remake of Slinky client for Forge 1.8.9. Not affiliated with the original Slinky authors or distributors.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "url": "",
+  "updateUrl": "",
+  "authorList": ["Fan remake"],
+  "credits": "Fan-made remake / recreation for Forge 1.8.9. Not an official Slinky product.",
+  "logoFile": "",
+  "screenshots": [],
+  "dependencies": []
+}
+]

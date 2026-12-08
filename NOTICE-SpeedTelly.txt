@@ -1,0 +1,42 @@
+Slinky Remake: Speed Telly module
+=================================
+The Speed Telly module of this client is built on Speed Telly by DanielAtias (GPL-3.0-only), ported to Minecraft 1.8.9.
+
+Taken from the original (package dev.slinky.speedtelly.core, only the package name changed, notices kept in each file):
+  BridgeCycle.java  the jump cycle state machine
+  TurnPath.java     the camera sweep profile
+  FlatLine.java     (carried over unchanged, not used by the 1.8.9 module)
+New code for 1.8.9 (not part of the original; it is released under the same GPL-3.0-only terms):
+  speedtelly/TellyBridge.java, module/impl/SpeedTellyModule.java, tools/checks/TellySim.java
+The 1.21 choreography of the original relies on mechanics 1.8.9 does not have, so the flight planning, key mapping,
+aiming and placement logic was written new for 1.8.9. The original is a different program; this is not DanielAtias's mod.
+
+The full GNU GPL v3 text is in LICENSE-SpeedTelly-GPL-3.0.txt. The credits screen and release verification of the
+original are not part of this port. The original credits file asks users not to livestream with the original mod,
+not to alter or remove the credits, and not to claim to be the author; this notice keeps the credits, and the author's
+livestream request is repeated here out of respect for it (it is a personal request, not a condition of the licence).
+
+Original notice follows, unchanged.
+-----------------------------------------------------------------------------------------------------------------
+
+Speed Telly Mod 1.6.28
+Copyright (C) 2026 DanielAtias
+
+Original developer: DanielAtias
+Playtester: GriGlow
+Security guardian: aliaggah
+
+The original mod is licensed under the GNU General Public License,
+version 3 only. See LICENSE. Under section 7(b), redistributions of the
+mod or substantial portions of it must preserve the original developer
+attribution above in the accompanying legal notices. Under section 7(c),
+the origin of the original material must not be misrepresented.
+
+The English and Brazilian Portuguese credits screen also includes the
+author's personal request about livestreaming. That request adds no
+condition to the GPL license.
+
+The bundled Nunito font is licensed separately under the SIL Open Font
+License 1.1. Its notice is in src/main/resources/META-INF/licenses/nunito-ofl.txt
+and META-INF/licenses/nunito-ofl.txt inside the JAR. The Gradle wrapper is
+distributed under Apache License 2.0, included in LICENSES/Apache-2.0.txt.
