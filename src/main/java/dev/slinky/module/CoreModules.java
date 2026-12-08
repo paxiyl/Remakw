@@ -69,6 +69,8 @@ import dev.slinky.module.impl.SprintResetModule;
 import dev.slinky.module.impl.StrafeModule;
 import dev.slinky.module.impl.TeamsModule;
 import dev.slinky.module.impl.TimerModule;
+import dev.slinky.module.impl.PerfectHitModule;
+import dev.slinky.module.impl.SmartClickingModule;
 import dev.slinky.module.impl.TimeChangerModule;
 import dev.slinky.module.impl.TimerRangeModule;
 import dev.slinky.module.impl.TrajectoriesModule;
@@ -140,6 +142,8 @@ public final class CoreModules {
         implemented.add(new BridgeAssistModule());
         implemented.add(new FastPlaceModule());
         implemented.add(new HitSelectModule(weapons));
+        implemented.add(new PerfectHitModule());
+        implemented.add(new SmartClickingModule(manager));
         implemented.add(new ClutchModule(manager));
         implemented.add(new BlockInModule(manager));
         implemented.add(new PlayerEspModule());

@@ -702,5 +702,25 @@
         "flags": 0
       }
     ]
+  },
+  {
+    "module": "Perfect Hit",
+    "observations": [
+      {
+        "rva": "0x2f9100",
+        "category": 0,
+        "flags": 0
+      }
+    ]
+  },
+  {
+    "module": "Smart Clicking",
+    "observations": [
+      {
+        "rva": "0x2f9140",
+        "category": 0,
+        "flags": 0
+      }
+    ]
   }
 ]

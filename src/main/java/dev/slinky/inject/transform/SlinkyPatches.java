@@ -93,6 +93,41 @@ implements Opcodes {
         return count;
     }
 
+    /**
+     * Finds the start of the click section of {@code Minecraft.runTick}: the test
+     * {@code if (thePlayer.isUsingItem()) {...} else { while (gameSettings.keyBindAttack.isPressed()) clickMouse(); ... }}
+     * and inserts {@code GameHooks.clickPhase()} in front of it. The anchor is structural - {@code this.thePlayer.xxx()Z}
+     * followed by {@code ifeq} to a block that begins with {@code this.gameSettings.keyBindAttack.isPressed()} - so it does
+     * not depend on the name of the inherited {@code isUsingItem} call and cannot match the later {@code ifne} use-item test.
+     */
+    static int clickPhase(MethodNode method) {
+        String minecraft = SlinkyPatches.cls(MINECRAFT);
+        String player = Mappings.mapField(MINECRAFT, "thePlayer");
+        String settings = Mappings.mapField(MINECRAFT, "gameSettings");
+        String attackKey = Mappings.mapField("net/minecraft/client/settings/GameSettings", "keyBindAttack");
+        int count = 0;
+        for (AbstractInsnNode insn : method.instructions.toArray()) {
+            AbstractInsnNode use;
+            AbstractInsnNode branch;
+            AbstractInsnNode field;
+            if (!SlinkyPatches.isThis(insn) || (field = SlinkyPatches.nextReal(insn)) == null || field.getOpcode() != 180 || !((FieldInsnNode)field).owner.equals(minecraft) || !((FieldInsnNode)field).name.equals(player)) continue;
+            use = SlinkyPatches.nextReal(field);
+            if (use == null || use.getOpcode() != 182 || !((MethodInsnNode)use).desc.equals("()Z") || (branch = SlinkyPatches.nextReal(use)) == null || branch.getOpcode() != 153) continue;
+            AbstractInsnNode target = SlinkyPatches.nextReal(((JumpInsnNode)branch).label);
+            AbstractInsnNode settingsField = target == null ? null : SlinkyPatches.nextReal(target);
+            AbstractInsnNode keyField = settingsField == null ? null : SlinkyPatches.nextReal(settingsField);
+            AbstractInsnNode pressed = keyField == null ? null : SlinkyPatches.nextReal(keyField);
+            if (target == null || !SlinkyPatches.isThis(target) || settingsField.getOpcode() != 180 || !((FieldInsnNode)settingsField).owner.equals(minecraft) || !((FieldInsnNode)settingsField).name.equals(settings) || keyField.getOpcode() != 180 || !((FieldInsnNode)keyField).name.equals(attackKey) || !SlinkyPatches.isCall(pressed, "net/minecraft/client/settings/KeyBinding", "isPressed", "()Z")) continue;
+            method.instructions.insertBefore(insn, SlinkyPatches.hook(GAME_HOOKS, "clickPhase", "()V"));
+            ++count;
+        }
+        return count;
+    }
+
+    static boolean isThis(AbstractInsnNode insn) {
+        return insn instanceof VarInsnNode && insn.getOpcode() == 25 && ((VarInsnNode)insn).var == 0;
+    }
+
     static boolean isReturn(AbstractInsnNode insn) {
         return insn.getOpcode() >= 172 && insn.getOpcode() <= 177;
     }
@@ -267,8 +302,9 @@ implements Opcodes {
             method.instructions.insert(SlinkyPatches.list(new VarInsnNode(25, 0), SlinkyPatches.hook(EVENTS, "loadWorld", "(Lnet/minecraft/client/Minecraft;)V")));
             return 1;
         });
-        minecraft.everyMethodExpected = 2;
-        minecraft.everyMethodLabel = "Keyboard.next/Mouse.next event-loop redirects (runTick, or OptiFine runInputTick)";
+        minecraft.everyMethodExpected = 3;
+        minecraft.everyMethodLabel = "Keyboard.next/Mouse.next event-loop redirects + GameHooks#clickPhase before the attack-click loops (runTick, or OptiFine runInputTick)";
+        minecraft.everyMethod.add(method -> SlinkyPatches.clickPhase(method));
         minecraft.everyMethod.add(method -> SlinkyPatches.redirectInputLoop(method, "org/lwjgl/input/Keyboard", "next", "()Z", EVENTS, "keyboardNext"));
         minecraft.everyMethod.add(method -> SlinkyPatches.redirectInputLoop(method, "org/lwjgl/input/Mouse", "next", "()Z", EVENTS, "mouseNext"));
         minecraft.edit("displayGuiScreen", "(Lnet/minecraft/client/gui/GuiScreen;)V", "ScriptHooks#guiOpen at head", 1, method -> {
@@ -276,7 +312,10 @@ implements Opcodes {
             return 1;
         });
         patches.add(minecraft);
-        patches.add(new ClassEdits(CONTROLLER).edit("updateController", "()V", "updateController before return", -1, method -> SlinkyPatches.beforeReturns(method, () -> SlinkyPatches.list(SlinkyPatches.hook(GAME_HOOKS, "updateController", "()V")))));
+        patches.add(new ClassEdits(CONTROLLER).edit("updateController", "()V", "updateController before return", -1, method -> SlinkyPatches.beforeReturns(method, () -> SlinkyPatches.list(SlinkyPatches.hook(GAME_HOOKS, "updateController", "()V")))).edit("attackEntity", "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/entity/Entity;)V", "attackEntity at head (attack timestamp)", 1, method -> {
+            method.instructions.insert(SlinkyPatches.list(new VarInsnNode(25, 2), SlinkyPatches.hook(GAME_HOOKS, "attackEntity", "(Lnet/minecraft/entity/Entity;)V")));
+            return 1;
+        }));
         String packet = "net/minecraft/network/Packet";
         patches.add(new ClassEdits(NETWORK).edit("sendPacket", "(L" + packet + ";)V", "beforeSend at head (cancellable)", 1, method -> {
             InsnList entry = SlinkyPatches.list(new VarInsnNode(25, 0), new VarInsnNode(25, 1), SlinkyPatches.hook(GAME_HOOKS, "beforeSend", "(Lnet/minecraft/network/NetworkManager;L" + packet + ";)Z"));

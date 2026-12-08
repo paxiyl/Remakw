@@ -1,0 +1,20 @@
+OpenAugustus port: PerfectHit and SmartClicking
+================================================
+
+Module logic in src/main/java/dev/slinky/module/augustus/ and
+src/main/java/dev/slinky/module/impl/{PerfectHitModule,SmartClickingModule}.java is a port of
+net.augustus.modules.legit.PerfectHit and .SmartClicking, and of the helper classes they use
+(ActionRateAccumulator, TickCounter, TimeHelper, DoubleSampleWindow, RandomizedRangeSettings,
+CombatOptimizationUtil, CombatTargetUtil, the click bookkeeping on EventClick), as published in the
+repository https://git.skidsolutions.xyz/Skid-Technology/OpenAugustus (branch main, file versions of
+December 2026).
+
+Provenance and licence: that repository carries no licence file. Its README describes it as a
+deobfuscated copy of an internal build of the Augustus client. No licence grant exists for the
+code, so none can be passed on here. Nothing was copied verbatim as a file; the behaviour was
+re-implemented against Slinky's own types (SRG names, catalog-driven settings, semantic events).
+Whoever distributes this repository or the built jar decides whether that is acceptable.
+
+The only place the original source is used directly is tools/checks/AugustusPortCheck.java, which compares
+the ported helpers against checksums of the output of the original classes on fixed inputs
+(no original code is stored in this repository).

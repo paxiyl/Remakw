@@ -11,6 +11,7 @@ import dev.slinky.client.packet.PacketPipeline;
 import dev.slinky.client.placement.PlacementSelection;
 import dev.slinky.client.rotation.RotationService;
 import dev.slinky.module.Module;
+import dev.slinky.module.augustus.ClickState;
 import dev.slinky.module.ModuleManager;
 import dev.slinky.module.impl.ClientSpoofModule;
 import dev.slinky.module.impl.NoHurtCamModule;
@@ -268,11 +269,54 @@ public final class GameHooks {
         return ray == null ? vanilla : (float)((double)vanilla + GameHooks.ray.expand);
     }
 
+    /**
+     * Start of the per-tick click section of {@code Minecraft.runTick}, just before vanilla turns the attack key
+     * presses into {@code clickMouse} calls. Mirrors OpenAugustus' {@code EventClick}: listeners (event 40) may add
+     * clicks, drop them or discard the vanilla ones; the resulting count is written back as the attack key's press
+     * count so the unchanged vanilla loop performs exactly that many clicks. Event 41 is Augustus' SilentSlot POST
+     * that runs right before it in the same tick.
+     *
+     * <p>In Augustus the clicker module (AutoClicker) zeroes the attack key's press count and adds its clicks to the
+     * event ({@code setPressTime(0); event.addLeftClicks(n)}), which is what lets SmartClicking/PerfectHit see and
+     * remove them. Slinky's clickers and the physical mouse arrive as vanilla key presses instead, so while one of
+     * the two ported modules is enabled the presses are moved into the event the same way before it is dispatched.
+     */
+    public static void clickPhase() {
+        if (modules == null || !modules.context().ready()) {
+            return;
+        }
+        ClickState.beginTick();
+        modules.dispatch(new SemanticEvent(41));
+        net.minecraft.client.settings.KeyBinding attack = modules.context().minecraft().field_71474_y.field_74312_F;
+        SemanticEvent event = new SemanticEvent(40);
+        boolean takeOver = GameHooks.enabled("perfecthit") || GameHooks.enabled("smartclicking");
+        if (takeOver) {
+            event.leftClicks = Math.max(0, ClickState.pressTime(attack));
+            ClickState.setPressTime(attack, 0);
+        }
+        modules.dispatch(event);
+        if (takeOver || event.leftClicks != 0 || event.ignoreVanillaClicks) {
+            int vanilla = event.ignoreVanillaClicks ? 0 : ClickState.pressTime(attack);
+            ClickState.setPressTime(attack, Math.max(0, event.leftClicks + vanilla));
+        }
+    }
+
+    private static boolean enabled(String id) {
+        Module module = modules.find(id);
+        return module != null && module.isEnabled();
+    }
+
+    /** Head of {@code PlayerControllerMP.attackEntity}: Augustus stamps {@code lastDamageAttackTime} here. */
+    public static void attackEntity(Entity entity) {
+        ClickState.attackEntity(entity, dev.slinky.module.augustus.Clock.millis());
+    }
+
     public static boolean beforeInteraction(boolean use) {
         if (modules == null) {
             return false;
         }
         if (!use) {
+            ClickState.clickExecuted();
             combat.prepare(modules.context());
         }
         SemanticEvent event = combat.event(14, use);

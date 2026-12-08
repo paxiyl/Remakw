@@ -6061,6 +6061,128 @@
       ],
       "source": null,
       "adjustments": []
+    },
+    {
+      "module": "Perfect Hit",
+      "gates": [],
+      "variants": [
+        {
+          "values": [],
+          "controls": [
+            {
+              "section": "Main"
+            },
+            {
+              "key": "max_delay_since_last_hit"
+            },
+            {
+              "key": "reduce_cps_if_you_can_not_hit_a_target"
+            },
+            {
+              "key": "force_perfect_hit_clicks"
+            },
+            {
+              "section": "CPS"
+            },
+            {
+              "key": "cps"
+            },
+            {
+              "key": "cps_not_in_a_row"
+            },
+            {
+              "key": "cps_recalculate_delay"
+            },
+            {
+              "section": "DCPS"
+            },
+            {
+              "key": "dcps"
+            },
+            {
+              "key": "dcps_not_in_a_row"
+            },
+            {
+              "key": "dcps_recalculate_delay"
+            }
+          ]
+        }
+      ],
+      "source": null,
+      "adjustments": []
+    },
+    {
+      "module": "Smart Clicking",
+      "gates": [],
+      "variants": [
+        {
+          "values": [],
+          "controls": [
+            {
+              "section": "Smart hurttime"
+            },
+            {
+              "key": "smart_hurttime_start"
+            },
+            {
+              "key": "smart_hurttime_start_not_in_a_row"
+            },
+            {
+              "key": "smart_hurttime_end"
+            },
+            {
+              "key": "smart_hurttime_end_not_in_a_row"
+            },
+            {
+              "key": "smart_hurttime"
+            },
+            {
+              "key": "chance"
+            },
+            {
+              "key": "max_duration"
+            },
+            {
+              "key": "reduce_clicking_in_air"
+            },
+            {
+              "section": "Clicks"
+            },
+            {
+              "key": "fake_attacks"
+            },
+            {
+              "key": "ratio_bypass"
+            },
+            {
+              "key": "ratio_strength"
+            },
+            {
+              "section": "Knockback clicks"
+            },
+            {
+              "key": "extra_clicks_with_knockback_enchantment_bool"
+            },
+            {
+              "key": "extra_clicks_with_knockback_enchantment"
+            },
+            {
+              "key": "extra_clicks_with_knockback_enchantment_not_in_a_row"
+            },
+            {
+              "key": "only_if_click_exists"
+            },
+            {
+              "key": "only_while_knockback"
+            },
+            {
+              "key": "cps_limiter"
+            }
+          ]
+        }
+      ],
+      "source": null,
+      "adjustments": []
     }
   ]
 }

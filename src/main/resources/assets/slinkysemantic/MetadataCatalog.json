@@ -12074,6 +12074,516 @@
           "saved_observation": 0
         }
       ]
+    },
+    {
+      "module": "Perfect Hit",
+      "descriptor_observations": [
+        {
+          "callbacks": [
+            {
+              "event": 40,
+              "rva": "0x0",
+              "priority_signed": -99999
+            }
+          ],
+          "metadata_pointer_slots": {}
+        }
+      ],
+      "settings": [
+        {
+          "control": "number",
+          "key": "max_delay_since_last_hit",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Max delay since last hit",
+          "format": "%0.0f ms",
+          "step_observation": {
+            "value": 1.0
+          },
+          "minimum_observation": {
+            "value": 100.0
+          },
+          "maximum_observation": {
+            "value": 1000.0
+          },
+          "current_observation": {
+            "value": 300.0
+          },
+          "saved_observation": {
+            "value": 300.0
+          }
+        },
+        {
+          "control": "range",
+          "key": "cps",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "CPS",
+          "format": "%0.0f",
+          "pair_format": "%0.0f - %0.0f",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 20.0
+          },
+          "current_observation": [
+            {
+              "value": 20.0
+            },
+            {
+              "value": 20.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 20.0
+            },
+            {
+              "value": 20.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "cps_not_in_a_row",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Not in a row",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "cps_recalculate_delay",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "CPS recalculate delay",
+          "format": "%0.0f ticks",
+          "pair_format": "%0.0f - %0.0f ticks",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 60.0
+          },
+          "current_observation": [
+            {
+              "value": 3.0
+            },
+            {
+              "value": 8.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 3.0
+            },
+            {
+              "value": 8.0
+            }
+          ]
+        },
+        {
+          "control": "range",
+          "key": "dcps",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "DCPS",
+          "format": "%0.0f",
+          "pair_format": "%0.0f - %0.0f",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 20.0
+          },
+          "current_observation": [
+            {
+              "value": 0.0
+            },
+            {
+              "value": 0.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 0.0
+            },
+            {
+              "value": 0.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "dcps_not_in_a_row",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Not in a row",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "dcps_recalculate_delay",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "DCPS recalculate delay",
+          "format": "%0.0f ticks",
+          "pair_format": "%0.0f - %0.0f ticks",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 60.0
+          },
+          "current_observation": [
+            {
+              "value": 3.0
+            },
+            {
+              "value": 8.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 3.0
+            },
+            {
+              "value": 8.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "reduce_cps_if_you_can_not_hit_a_target",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Reduce CPS if you can not hit a target",
+          "current_observation": 1,
+          "saved_observation": 1
+        },
+        {
+          "control": "boolean",
+          "key": "force_perfect_hit_clicks",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Force perfect hit clicks",
+          "current_observation": 0,
+          "saved_observation": 0
+        }
+      ]
+    },
+    {
+      "module": "Smart Clicking",
+      "descriptor_observations": [
+        {
+          "callbacks": [
+            {
+              "event": 2,
+              "rva": "0x0",
+              "priority_signed": -1
+            },
+            {
+              "event": 40,
+              "rva": "0x0",
+              "priority_signed": -100000
+            },
+            {
+              "event": 41,
+              "rva": "0x0",
+              "priority_signed": 1
+            }
+          ],
+          "metadata_pointer_slots": {}
+        }
+      ],
+      "settings": [
+        {
+          "control": "range",
+          "key": "smart_hurttime_start",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "Smart hurttime start",
+          "format": "%0.0f",
+          "pair_format": "%0.0f - %0.0f",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 10.0
+          },
+          "current_observation": [
+            {
+              "value": 2.0
+            },
+            {
+              "value": 3.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 2.0
+            },
+            {
+              "value": 3.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "smart_hurttime_start_not_in_a_row",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Not in a row",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "smart_hurttime_end",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "Smart hurttime end",
+          "format": "%0.0f",
+          "pair_format": "%0.0f - %0.0f",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 10.0
+          },
+          "current_observation": [
+            {
+              "value": 9.0
+            },
+            {
+              "value": 10.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 9.0
+            },
+            {
+              "value": 10.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "smart_hurttime_end_not_in_a_row",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Not in a row",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "max_duration",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "Max duration",
+          "format": "%0.0f ticks",
+          "pair_format": "%0.0f - %0.0f ticks",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 10.0
+          },
+          "current_observation": [
+            {
+              "value": 10.0
+            },
+            {
+              "value": 10.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 10.0
+            },
+            {
+              "value": 10.0
+            }
+          ]
+        },
+        {
+          "control": "number",
+          "key": "chance",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Chance",
+          "format": "%0.0f%%",
+          "step_observation": {
+            "value": 1.0
+          },
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 100.0
+          },
+          "current_observation": {
+            "value": 100.0
+          },
+          "saved_observation": {
+            "value": 100.0
+          }
+        },
+        {
+          "control": "boolean",
+          "key": "smart_hurttime",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Smart hurttime",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "boolean",
+          "key": "reduce_clicking_in_air",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Reduce clicking in air",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "boolean",
+          "key": "fake_attacks",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Fake attacks",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "boolean",
+          "key": "ratio_bypass",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Ratio bypass",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "number",
+          "key": "ratio_strength",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "Ratio strength",
+          "format": "%0.2f",
+          "step_observation": {
+            "value": 0.01
+          },
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 1.0
+          },
+          "current_observation": {
+            "value": 1.0
+          },
+          "saved_observation": {
+            "value": 1.0
+          }
+        },
+        {
+          "control": "boolean",
+          "key": "extra_clicks_with_knockback_enchantment_bool",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Extra clicks with knockback enchantment",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "range",
+          "key": "extra_clicks_with_knockback_enchantment",
+          "setting_rva": "0x0",
+          "type": "range",
+          "label": "Extra clicks",
+          "format": "%0.0f",
+          "pair_format": "%0.0f - %0.0f",
+          "minimum_observation": {
+            "value": 0.0
+          },
+          "maximum_observation": {
+            "value": 3.0
+          },
+          "current_observation": [
+            {
+              "value": 1.0
+            },
+            {
+              "value": 1.0
+            }
+          ],
+          "saved_observation": [
+            {
+              "value": 1.0
+            },
+            {
+              "value": 1.0
+            }
+          ]
+        },
+        {
+          "control": "boolean",
+          "key": "extra_clicks_with_knockback_enchantment_not_in_a_row",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Not in a row",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "boolean",
+          "key": "only_if_click_exists",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Only if click exists",
+          "current_observation": 1,
+          "saved_observation": 1
+        },
+        {
+          "control": "boolean",
+          "key": "only_while_knockback",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Only while knockback",
+          "current_observation": 0,
+          "saved_observation": 0
+        },
+        {
+          "control": "number",
+          "key": "cps_limiter",
+          "setting_rva": "0x0",
+          "type": "number",
+          "label": "CPS limiter",
+          "format": "%0.0f",
+          "step_observation": {
+            "value": 1.0
+          },
+          "minimum_observation": {
+            "value": 1.0
+          },
+          "maximum_observation": {
+            "value": 40.0
+          },
+          "current_observation": {
+            "value": 20.0
+          },
+          "saved_observation": {
+            "value": 20.0
+          }
+        }
+      ]
     }
   ]
 }

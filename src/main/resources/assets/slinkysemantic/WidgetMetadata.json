@@ -2069,5 +2069,147 @@
       "label": "Weather",
       "flag": 0
     }
+  },
+  "Perfect Hit": {
+    "max_delay_since_last_hit": {
+      "setting_rva": "0x0",
+      "label": "Max delay since last hit",
+      "format": "%0.0f ms"
+    },
+    "cps": {
+      "setting_rva": "0x0",
+      "label": "CPS",
+      "format": "%0.0f",
+      "pair_format": "%0.0f - %0.0f"
+    },
+    "cps_not_in_a_row": {
+      "setting_rva": "0x0",
+      "label": "Not in a row",
+      "flag": 0
+    },
+    "cps_recalculate_delay": {
+      "setting_rva": "0x0",
+      "label": "CPS recalculate delay",
+      "format": "%0.0f ticks",
+      "pair_format": "%0.0f - %0.0f ticks"
+    },
+    "dcps": {
+      "setting_rva": "0x0",
+      "label": "DCPS",
+      "format": "%0.0f",
+      "pair_format": "%0.0f - %0.0f"
+    },
+    "dcps_not_in_a_row": {
+      "setting_rva": "0x0",
+      "label": "Not in a row",
+      "flag": 0
+    },
+    "dcps_recalculate_delay": {
+      "setting_rva": "0x0",
+      "label": "DCPS recalculate delay",
+      "format": "%0.0f ticks",
+      "pair_format": "%0.0f - %0.0f ticks"
+    },
+    "reduce_cps_if_you_can_not_hit_a_target": {
+      "setting_rva": "0x0",
+      "label": "Reduce CPS if you can not hit a target",
+      "flag": 0
+    },
+    "force_perfect_hit_clicks": {
+      "setting_rva": "0x0",
+      "label": "Force perfect hit clicks",
+      "flag": 0
+    }
+  },
+  "Smart Clicking": {
+    "smart_hurttime_start": {
+      "setting_rva": "0x0",
+      "label": "Smart hurttime start",
+      "format": "%0.0f",
+      "pair_format": "%0.0f - %0.0f"
+    },
+    "smart_hurttime_start_not_in_a_row": {
+      "setting_rva": "0x0",
+      "label": "Not in a row",
+      "flag": 0
+    },
+    "smart_hurttime_end": {
+      "setting_rva": "0x0",
+      "label": "Smart hurttime end",
+      "format": "%0.0f",
+      "pair_format": "%0.0f - %0.0f"
+    },
+    "smart_hurttime_end_not_in_a_row": {
+      "setting_rva": "0x0",
+      "label": "Not in a row",
+      "flag": 0
+    },
+    "max_duration": {
+      "setting_rva": "0x0",
+      "label": "Max duration",
+      "format": "%0.0f ticks",
+      "pair_format": "%0.0f - %0.0f ticks"
+    },
+    "chance": {
+      "setting_rva": "0x0",
+      "label": "Chance",
+      "format": "%0.0f%%"
+    },
+    "smart_hurttime": {
+      "setting_rva": "0x0",
+      "label": "Smart hurttime",
+      "flag": 0
+    },
+    "reduce_clicking_in_air": {
+      "setting_rva": "0x0",
+      "label": "Reduce clicking in air",
+      "flag": 0
+    },
+    "fake_attacks": {
+      "setting_rva": "0x0",
+      "label": "Fake attacks",
+      "flag": 0
+    },
+    "ratio_bypass": {
+      "setting_rva": "0x0",
+      "label": "Ratio bypass",
+      "flag": 0
+    },
+    "ratio_strength": {
+      "setting_rva": "0x0",
+      "label": "Ratio strength",
+      "format": "%0.2f"
+    },
+    "extra_clicks_with_knockback_enchantment_bool": {
+      "setting_rva": "0x0",
+      "label": "Extra clicks with knockback enchantment",
+      "flag": 0
+    },
+    "extra_clicks_with_knockback_enchantment": {
+      "setting_rva": "0x0",
+      "label": "Extra clicks",
+      "format": "%0.0f",
+      "pair_format": "%0.0f - %0.0f"
+    },
+    "extra_clicks_with_knockback_enchantment_not_in_a_row": {
+      "setting_rva": "0x0",
+      "label": "Not in a row",
+      "flag": 0
+    },
+    "only_if_click_exists": {
+      "setting_rva": "0x0",
+      "label": "Only if click exists",
+      "flag": 0
+    },
+    "only_while_knockback": {
+      "setting_rva": "0x0",
+      "label": "Only while knockback",
+      "flag": 0
+    },
+    "cps_limiter": {
+      "setting_rva": "0x0",
+      "label": "CPS limiter",
+      "format": "%0.0f"
+    }
   }
 }

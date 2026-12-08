@@ -16,6 +16,12 @@ public final class SemanticEvent {
     public boolean remapMovement;
     public boolean reducing;
     public boolean queryOverride;
+    /** Click phase (types 40/41): clicks added by listeners on top of the vanilla key presses. */
+    public int leftClicks;
+    /** Click phase: when set the vanilla attack key presses of this tick are discarded. */
+    public boolean ignoreVanillaClicks;
+    /** Click phase: the click comes from a critical-hit module and must be left alone. */
+    public boolean criticalHit;
     public float sideways;
     public float forward;
     public float factor;

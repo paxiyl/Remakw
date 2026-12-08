@@ -2879,6 +2879,190 @@
         "source": "MetadataCatalog.json: Time Changer.weather_mode.saved_observation",
         "factory_default_proved": false
       }
+    },
+    "Perfect Hit": {
+      "max_delay_since_last_hit": {
+        "value": 300.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.MaxDelaySinceLastHit (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "cps": {
+        "value": {
+          "min": 20.0,
+          "max": 20.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.CPS (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "cps_not_in_a_row": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.CPSNotInARow (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "cps_recalculate_delay": {
+        "value": {
+          "min": 3.0,
+          "max": 8.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.CPSRecalculateDelay (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "dcps": {
+        "value": {
+          "min": 0.0,
+          "max": 0.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.DCPS (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "dcps_not_in_a_row": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.DCPSNotInARow (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "dcps_recalculate_delay": {
+        "value": {
+          "min": 3.0,
+          "max": 8.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.DCPSRecalculateDelay (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "reduce_cps_if_you_can_not_hit_a_target": {
+        "value": true,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.ReduceCPSIfYouCanNotHitATarget (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "force_perfect_hit_clicks": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus PerfectHit.ForcePerfectHitClicks (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      }
+    },
+    "Smart Clicking": {
+      "smart_hurttime_start": {
+        "value": {
+          "min": 2.0,
+          "max": 3.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.Smart hurttime start (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "smart_hurttime_start_not_in_a_row": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.Smart hurttime startNotInARow (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "smart_hurttime_end": {
+        "value": {
+          "min": 9.0,
+          "max": 10.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.Smart hurttime end (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "smart_hurttime_end_not_in_a_row": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.Smart hurttime endNotInARow (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "max_duration": {
+        "value": {
+          "min": 10.0,
+          "max": 10.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.MaxDuration (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "chance": {
+        "value": 100.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.Chance (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "smart_hurttime": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.SmartHurttime (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "reduce_clicking_in_air": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.ReduceClickingInAir (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "fake_attacks": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.FakeAttacks (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "ratio_bypass": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.RatioBypass (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "ratio_strength": {
+        "value": 1.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.RatioStrength (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "extra_clicks_with_knockback_enchantment_bool": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.ExtraClicksWithKnockbackEnchantmentBool (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "extra_clicks_with_knockback_enchantment": {
+        "value": {
+          "min": 1.0,
+          "max": 1.0
+        },
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.ExtraClicksWithKnockbackEnchantment (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "extra_clicks_with_knockback_enchantment_not_in_a_row": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.ExtraClicksWithKnockbackEnchantmentNotInARow (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "only_if_click_exists": {
+        "value": true,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.OnlyIfClickExists (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "only_while_knockback": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.OnlyWhileKnockback (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      },
+      "cps_limiter": {
+        "value": 20.0,
+        "basis": "ported_default",
+        "source": "Ported from OpenAugustus SmartClicking.CPSLimiter (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
+      }
     }
   }
 }
