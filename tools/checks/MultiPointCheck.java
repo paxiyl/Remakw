@@ -106,6 +106,17 @@ public class MultiPointCheck {
             prevX = h.x; prevY = h.y; prevZ = h.z;
         }
         if (unforced > 0) { bad++; System.out.println(unforced + " hops of more than the step cap while the old point was still in sight"); }
+        // 7. no staircase: with the whole body in view the aim follows the preferred point continuously
+        MultiPointScanner c = new MultiPointScanner();
+        double lastY = 0, worstStep = 0;
+        for (int n = 0; n <= 80; n++) {
+            double py = 0.9 + n * 0.01;
+            c.scan(EYE, BOX, 0.02 + n * 0.001, py, 4.0, 0, 0, 0, 0, 1.0, 0, wall(null));
+            if (Math.abs(c.y - py) > 1e-6) { bad++; System.out.printf("open body: aim y %.4f, preferred %.4f%n", c.y, py); break; }
+            if (n > 0) worstStep = Math.max(worstStep, Math.abs(c.y - lastY));
+            lastY = c.y;
+        }
+        if (worstStep > 0.0101) { bad++; System.out.println("aim point steps by " + worstStep + " while the preferred point moves 0.01"); }
         System.out.printf("bad=%d  random walls: %d/%d with a visible point, largest hop %.2f blocks (%d forced by cover, %d unforced)%n", bad, found, checked, maxHop, forced, unforced);
     }
 }

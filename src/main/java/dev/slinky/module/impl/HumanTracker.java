@@ -52,6 +52,8 @@ public final class HumanTracker {
     /** A hand cannot turn the view faster than this or change its speed faster than this: no frame ever shows a teleport. */
     private static final float MAX_SPEED = 950.0f;
     private static final float MAX_ACCEL = 55000.0f;
+    private static final float VELOCITY_WINDOW = 0.07f;
+    private static final float PURSUIT_GAIN = 0.95f;
 
     public HumanTracker(RecoveredRandom random) {
         this.random = random;
@@ -140,11 +142,14 @@ public final class HumanTracker {
         this.push(targetYaw, targetPitch);
 
         // perception delay, slowly changing
-        float latency = Math.max(0.07f, Math.min(0.17f, 0.115f + AimNoise.sample(this.clock * 0.35f + this.phase) * 0.35f)) / (0.6f + 0.4f * quick);
+        // Noticing a target takes 0.08 to 0.17 s (above), but once it is being followed the eyes and the hand work on a
+        // prediction: the lag of a tracked target is about 40 to 90 ms, not the full reaction time.
+        float latency = Math.max(0.04f, Math.min(0.09f, 0.062f + AimNoise.sample(this.clock * 0.35f + this.phase) * 0.2f)) / (0.6f + 0.4f * quick);
         float[] seen = this.seen(latency);
-        float[] seenBefore = this.seen(latency + 0.12f);
-        float velYaw = (seen[0] - seenBefore[0]) / 0.12f;   // target angular velocity as perceived, degrees per second
-        float velPitch = (seen[1] - seenBefore[1]) / 0.12f;
+        float[] seenBefore = this.seen(latency + VELOCITY_WINDOW);
+        float velYaw = (seen[0] - seenBefore[0]) / VELOCITY_WINDOW;   // target angular velocity as perceived, degrees per second
+        float velPitch = (seen[1] - seenBefore[1]) / VELOCITY_WINDOW;
+        float targetSpeed = (float) Math.hypot(velYaw, velPitch);
 
         float errYaw = wrap(seen[0] - curYaw);
         float errPitch = seen[1] - curPitch;
@@ -160,18 +165,18 @@ public final class HumanTracker {
             this.emittedFraction = fraction;
             if (progress >= 1.0f) {
                 this.moving = false;
-                this.holdUntil = this.clock + this.random.interval(0.04f, 0.10f) / quick;
+                this.holdUntil = this.clock + this.random.interval(0.04f, 0.10f) / quick / (1.0f + targetSpeed / 45.0f);   // a moving target gives the hand no time to rest
             }
         } else if (this.clock >= this.holdUntil && this.clock >= this.lapseUntil) {
             float distance = (float) Math.hypot(errYaw, errPitch * pitchGain);
             if (distance > 0.25f) {
                 // a rare lapse of attention: the hand does nothing for a moment
-                if (this.random.interval(0.0f, 1.0f) < 0.12f * dt * noise && distance < 6.0f) {
+                if (this.random.interval(0.0f, 1.0f) < 0.12f * dt * noise && distance < 6.0f && targetSpeed < 20.0f) {
                     this.lapseUntil = this.clock + this.random.interval(0.15f, 0.4f);
                 } else {
                     // The target has moved on during the perception delay; smooth pursuit (below) keeps up with its speed,
                     // the submovement removes the position lag that the delay leaves.
-                    float lead = latency * 0.9f;
+                    float lead = latency * PURSUIT_GAIN;
                     float wantYaw = errYaw + velYaw * lead;
                     float wantPitch = (errPitch + velPitch * lead) * pitchGain;
                     float length = (float) Math.hypot(wantYaw, wantPitch);
@@ -183,7 +188,7 @@ public final class HumanTracker {
                     float sigmaPitch = (0.055f * Math.abs(wantPitch) + 0.14f) * noise;
                     this.planYaw = wantYaw * ballistic + this.gauss.sample(this.random) * sigmaYaw;
                     this.planPitch = wantPitch * ballistic + this.gauss.sample(this.random) * sigmaPitch;
-                    this.moveLength = Math.max(0.07f, Math.min(0.55f, (0.11f + 0.0045f * length) / quick)) * this.random.interval(0.9f, 1.1f);
+                    this.moveLength = Math.max(0.07f, Math.min(0.55f, (0.09f + 0.0042f * length) / quick)) * this.random.interval(0.9f, 1.1f);
                     this.moveTime = 0.0f;
                     this.emittedFraction = 0.0f;
                     this.moving = true;
@@ -194,8 +199,8 @@ public final class HumanTracker {
         // Smooth pursuit: the eyes and hand follow a moving target continuously at about 90 % of its perceived speed
         // (once it has been noticed), the submovements above only fix the position.
         if (this.clock >= this.acquiredAt) {
-            outYaw += 0.9f * velYaw * dt;
-            outPitch += 0.9f * velPitch * pitchGain * dt;
+            outYaw += PURSUIT_GAIN * velYaw * dt;
+            outPitch += PURSUIT_GAIN * velPitch * pitchGain * dt;
         }
 
         // no frame turns faster, or speeds up faster, than a wrist can

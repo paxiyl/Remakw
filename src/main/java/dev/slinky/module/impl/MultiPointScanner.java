@@ -193,55 +193,69 @@ public final class MultiPointScanner {
             }
         }
 
-        // cheapest visible cell
-        int bestI = -1;
-        int bestJ = -1;
-        double bestCost = Double.MAX_VALUE;
-        for (int i = 0; i < COLS; i++) {
-            for (int j = 0; j < ROWS; j++) {
-                if (!this.visible[i][j]) {
-                    continue;
-                }
-                double wx = this.px(U[i]);
-                double wz = this.pz(U[i]);
-                double wy = box[1] + INSET + V[j] * span;
-                double anchor = Math.hypot((U[i] - prefU) * halfWidth, (V[j] - prefV) * span) / 0.9;
-                double travel = 0.35 * angleTo(eye, wx, wy, wz, crossYaw, crossPitch) / 20.0;
-                double cost = anchor + travel + 0.6 * (1.0 - this.robust[i][j]);
-                if (this.hasChosen && Math.abs(U[i] - this.chosenU) < 0.3 && Math.abs(V[j] - this.chosenV) < 0.12) {
-                    cost -= 0.5; // stay on the point already chosen unless another one is clearly better
-                }
-                if (cost < bestCost) {
-                    bestCost = cost;
-                    bestI = i;
-                    bestJ = j;
-                }
-            }
-        }
-
-        double u = U[bestI];
-        double v = V[bestJ];
-        // a small sliver of body: aim at the middle of the sliver
-        int area = this.flood(bestI, bestJ);
-        if (area <= COLS * ROWS * 0.35) {
-            double sumU = 0.0;
-            double sumV = 0.0;
-            double weight = 0.0;
+        double u;
+        double v;
+        // The preferred point itself, when it is in plain sight (its grid cell and the cells around it can be seen): aim exactly
+        // there. The grid only decides between regions; it must not turn a smooth target into a staircase of aim points.
+        int nearI = (int) Math.round((prefU + 0.9) / 1.8 * (COLS - 1));
+        int nearJ = (int) Math.round((prefV - 0.04) / 0.92 * (ROWS - 1));
+        nearI = Math.max(0, Math.min(COLS - 1, nearI));
+        nearJ = Math.max(0, Math.min(ROWS - 1, nearJ));
+        if (this.visible[nearI][nearJ] && this.robust[nearI][nearJ] >= 0.75
+                && sight.clear(eye[0], eye[1], eye[2], this.px(prefU), box[1] + INSET + prefV * span, this.pz(prefU))) {
+            u = prefU;
+            v = prefV;
+        } else {
+            // cheapest visible cell
+            int bestI = -1;
+            int bestJ = -1;
+            double bestCost = Double.MAX_VALUE;
             for (int i = 0; i < COLS; i++) {
                 for (int j = 0; j < ROWS; j++) {
-                    if (this.mark[i][j]) {
-                        double w = 0.25 + this.robust[i][j];
-                        sumU += U[i] * w;
-                        sumV += V[j] * w;
-                        weight += w;
+                    if (!this.visible[i][j]) {
+                        continue;
+                    }
+                    double wx = this.px(U[i]);
+                    double wz = this.pz(U[i]);
+                    double wy = box[1] + INSET + V[j] * span;
+                    double anchor = Math.hypot((U[i] - prefU) * halfWidth, (V[j] - prefV) * span) / 0.9;
+                    double travel = 0.35 * angleTo(eye, wx, wy, wz, crossYaw, crossPitch) / 20.0;
+                    double cost = anchor + travel + 0.6 * (1.0 - this.robust[i][j]);
+                    if (this.hasChosen && Math.abs(U[i] - this.chosenU) < 0.3 && Math.abs(V[j] - this.chosenV) < 0.12) {
+                        cost -= 0.5; // stay on the point already chosen unless another one is clearly better
+                    }
+                    if (cost < bestCost) {
+                        bestCost = cost;
+                        bestI = i;
+                        bestJ = j;
                     }
                 }
             }
-            double mu = sumU / weight;
-            double mv = sumV / weight;
-            if (sight.clear(eye[0], eye[1], eye[2], this.px(mu), box[1] + INSET + mv * span, this.pz(mu))) {
-                u = mu;
-                v = mv;
+
+            u = U[bestI];
+            v = V[bestJ];
+            // a small sliver of body: aim at the middle of the sliver
+            int area = this.flood(bestI, bestJ);
+            if (area <= COLS * ROWS * 0.35) {
+                double sumU = 0.0;
+                double sumV = 0.0;
+                double weight = 0.0;
+                for (int i = 0; i < COLS; i++) {
+                    for (int j = 0; j < ROWS; j++) {
+                        if (this.mark[i][j]) {
+                            double w = 0.25 + this.robust[i][j];
+                            sumU += U[i] * w;
+                            sumV += V[j] * w;
+                            weight += w;
+                        }
+                    }
+                }
+                double mu = sumU / weight;
+                double mv = sumV / weight;
+                if (sight.clear(eye[0], eye[1], eye[2], this.px(mu), box[1] + INSET + mv * span, this.pz(mu))) {
+                    u = mu;
+                    v = mv;
+                }
             }
         }
         this.hasChosen = true;

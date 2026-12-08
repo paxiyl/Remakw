@@ -1,3 +1,11 @@
+# Human aim: it aimed away from the target
+
+Reproduced headless first (`tools/checks/StrafeTrackCheck`): a target strafing A/D at 4.3 m/s, 2.5 blocks away, reversing every 0.25-0.8 s. The old Human tracker (before and after the previous change) was on the body 23 % of the time, 14 degrees off on average and ran ahead of the target to the wrong side 10 % of the time. Still not run in the game.
+
+- **Tracking lag**: a followed target was perceived 70-170 ms late (the reaction time for *noticing* a target) and extrapolated with a 120 ms velocity window, so every reversal was answered with a move in the old direction. Tracking now lags 40-90 ms with a 70 ms velocity window; noticing a new target still takes 80-170 ms. Rests between submovements shrink with the target's angular speed and attention lapses only happen on slow targets. Result of the same strafe: on body 52 %, 6.8 degrees, wrong side 2 % (74 % / 3.6 degrees at 2.5 m/s).
+- **Vertical gain**: Human mode used `Vertical speed / 15` as its pitch gain, so with the default 0 the camera never tilted and stayed over or under the target. It now has a floor of 60 %.
+- **Multipoint**: with the whole body in view the aim follows the preferred point continuously (the 5x9 grid only picks between regions); before, it moved in steps of 10-20 cm, which the tracker read as target speed. New check in `MultiPointCheck`.
+
 # Aim Assist multipoint, human aim, Hit Select human error
 
 Not run in the game: the checks below are headless (`tools/run-checks.sh`), the world line of sight (`World.rayTraceBlocks`) is only exercised in a client.

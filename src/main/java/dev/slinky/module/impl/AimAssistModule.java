@@ -492,11 +492,11 @@ extends EvidenceModule {
     /**
      * Mode Human: {@link HumanTracker} chases the target like a hand on a mouse (reaction delay, submovements with end
      * point noise, drift, rare lapses). Horizontal speed sets how quick the hand is, vertical speed how much of the
-     * vertical error it corrects (0 = none, like the other modes), randomization how loose it is.
+     * vertical error it corrects (0 = a floor of 60 %, 15 and up = all of it), randomization how loose it is.
      */
     private void humanStep(SemanticEvent event, float currentYaw, float currentPitch, float[] desired) {
         float speed = Math.max(0.4f, Math.min(2.0f, this.number("hor_speed") / 15.0f));
-        float pitchGain = Math.max(0.0f, Math.min(1.0f, this.number("ver_speed") / 15.0f)) * 0.95f;
+        float pitchGain = (0.6f + 0.4f * Math.max(0.0f, Math.min(1.0f, this.number("ver_speed") / 15.0f))) * 0.95f; // never below 0.6: a camera that does not tilt ends up aiming over or under the target
         float noise = 0.5f + this.number("aim_randomization");
         float[] step = this.human.step(currentYaw, currentPitch, desired[0], desired[1], (float)event.elapsedSeconds, speed, pitchGain, noise);
         if (this.flag("require_mouse_moved")) {
