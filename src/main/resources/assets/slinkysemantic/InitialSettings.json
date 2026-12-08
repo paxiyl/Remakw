@@ -3018,6 +3018,12 @@
         "basis": "ported_default",
         "source": "Ported from OpenAugustus Fixes (HitDelayFixMode Default, toggled on at client init) (constructor default). Not a Slinky factory default.",
         "factory_default_proved": false
+      },
+      "debug": {
+        "value": false,
+        "basis": "ported_default",
+        "source": "Ported from Slinky diagnostic (not in Augustus) (constructor default). Not a Slinky factory default.",
+        "factory_default_proved": false
       }
     },
     "Smart Clicking": {

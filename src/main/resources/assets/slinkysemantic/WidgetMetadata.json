@@ -2176,6 +2176,11 @@
       "setting_rva": "0x0",
       "label": "No hit delay after a miss",
       "flag": 0
+    },
+    "debug": {
+      "setting_rva": "0x0",
+      "label": "Debug",
+      "flag": 0
     }
   },
   "Smart Clicking": {

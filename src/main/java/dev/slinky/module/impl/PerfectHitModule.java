@@ -81,6 +81,7 @@ extends EvidenceModule {
         Minecraft mc = c.minecraft();
         KeyBinding attack = mc.field_71474_y.field_74312_F;
         boolean force = this.flag("force_perfect_hit_clicks");
+        int before = e.leftClicks + Math.max(0, ClickState.pressTime(attack));
         if (c.player() != null && !c.player().func_71039_bw() && (ClickState.pressTime(attack) > 0 || e.leftClicks > 0)) {
             this.timeHelper.reset();
         }
@@ -108,6 +109,42 @@ extends EvidenceModule {
         }
         this.cpsRecalculateCounter.increment();
         this.dcpsRecalculateCounter.increment();
+        if (this.flag("debug")) {
+            this.report(c, e, before);
+        }
+    }
+
+    /** One chat line per tick in which the crosshair target can be hit again: what Perfect Hit saw and did. */
+    private void report(ClientContext c, SemanticEvent e, int before) {
+        MovingObjectPosition over = c.minecraft().field_71476_x;
+        if (over == null || over.field_72313_a != MovingObjectPosition.MovingObjectType.ENTITY || !(over.field_72308_g instanceof EntityLivingBase)) {
+            return;
+        }
+        EntityLivingBase target = (EntityLivingBase)over.field_72308_g;
+        if (target.field_70737_aN > 1) {
+            return;
+        }
+        int counter = MinecraftFields.leftClickCounter(c.minecraft());
+        StringBuilder sb = new StringBuilder("[PerfectHit] hurt=").append(target.field_70737_aN).append(" clicks before=").append(before).append(" after=").append(e.leftClicks + Math.max(0, ClickState.pressTime(c.minecraft().field_71474_y.field_74312_F)));
+        sb.append(" recent=").append(this.timeHelper.getTime()).append("ms");
+        if (this.timeHelper.reached((double)this.number("max_delay_since_last_hit"))) {
+            sb.append(" NOT-RECENT");
+        }
+        if (c.player().func_71039_bw()) {
+            sb.append(" USING-ITEM");
+        }
+        if (counter > 0) {
+            sb.append(" HIT-DELAY=").append(counter);
+        }
+        c.player().func_145747_a((net.minecraft.util.IChatComponent)new net.minecraft.util.ChatComponentText(sb.toString()));
+    }
+
+    /** Debug: a click Perfect Hit (or anyone) produced was cancelled by an event 14 listener. */
+    public void noteCancelled(ClientContext c) {
+        MovingObjectPosition over = c.minecraft().field_71476_x;
+        if (this.flag("debug") && over != null && over.field_72308_g instanceof EntityLivingBase && ((EntityLivingBase)over.field_72308_g).field_70737_aN <= 1) {
+            c.player().func_145747_a((net.minecraft.util.IChatComponent)new net.minecraft.util.ChatComponentText("[PerfectHit] click CANCELLED by a before-attack listener (Hit Select, Auto Block, ...)"));
+        }
     }
 
     /**
@@ -135,6 +172,10 @@ extends EvidenceModule {
      * click that Perfect Hit times for the first hittable tick - the "Lost Hit" Augustus' debug module reports.
      */
     public void afterClick(ClientContext c, int counterBefore) {
+        MovingObjectPosition over = c.minecraft().field_71476_x;
+        if (this.flag("debug") && counterBefore > 0 && over != null && over.field_72308_g instanceof EntityLivingBase && ((EntityLivingBase)over.field_72308_g).field_70737_aN <= 1) {
+            c.player().func_145747_a((net.minecraft.util.IChatComponent)new net.minecraft.util.ChatComponentText("[PerfectHit] LOST HIT: click dropped by the hit delay (" + counterBefore + ")"));
+        }
         if (this.flag("no_hit_delay_after_miss") && counterBefore <= 0 && MinecraftFields.leftClickCounter(c.minecraft()) == 10) {
             MinecraftFields.setLeftClickCounter(c.minecraft(), 0);
         }

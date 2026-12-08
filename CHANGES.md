@@ -1,3 +1,8 @@
+# Perfect Hit: debug output (diagnosis, not a fix)
+
+The user reports Perfect Hit is still less accurate than Augustus' after the hit delay change. A second static pass over everything Augustus does around the click found no other difference: dispatch order (ascending priorities confirmed in `DietrichEvents2`), `hurtTime` handling and tick order (packets, pick, clicks, world tick), the accumulator, `attackEntity`, and no other Augustus module reads `PerfectHit` (`canPerfectHit` is only used inside the module). What is left is outside the module: aim quality at the click tick, the clicker, and other modules cancelling the click.
+- New setting **Debug** (Perfect Hit, off): one chat line per tick in which the crosshair target is hittable (`hurtTime <= 1`) with its hurtTime, the clicks before/after Perfect Hit, the time since the last click (and `NOT-RECENT` when over Max delay), `USING-ITEM` and `HIT-DELAY=n` when vanilla would drop the click; `LOST HIT` when a click was dropped by the delay; `click CANCELLED` when a before-attack listener (Hit Select, Auto Block, ...) cancelled it. No line in a window means the crosshair was not on the target at that tick.
+
 # Perfect Hit: lost hits fixed. Knockback Displace rebuilt on Augustus' KBDisplacement
 
 Not run in the game. Headless only: `AugustusPortCheck` (extended), `tools/run-checks.sh`, `PatchCheck`.

@@ -5971,6 +5971,9 @@
               "key": "no_hit_delay_after_miss"
             },
             {
+              "key": "debug"
+            },
+            {
               "section": "CPS"
             },
             {

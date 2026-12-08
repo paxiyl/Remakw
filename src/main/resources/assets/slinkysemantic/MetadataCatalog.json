@@ -12479,6 +12479,15 @@
           "label": "No hit delay after a miss",
           "current_observation": 1,
           "saved_observation": 1
+        },
+        {
+          "control": "boolean",
+          "key": "debug",
+          "setting_rva": "0x0",
+          "type": "boolean",
+          "label": "Debug",
+          "current_observation": 0,
+          "saved_observation": 0
         }
       ]
     },

@@ -322,6 +322,12 @@ public final class GameHooks {
         }
         SemanticEvent event = combat.event(14, use);
         modules.dispatch(event);
+        if (!use && event.cancelled) {
+            Module perfectHit = modules.find("perfecthit");
+            if (perfectHit instanceof dev.slinky.module.impl.PerfectHitModule && perfectHit.isEnabled()) {
+                ((dev.slinky.module.impl.PerfectHitModule)perfectHit).noteCancelled(modules.context());
+            }
+        }
         if (use) {
             if (!event.cancelled) {
                 dev.slinky.script.ScriptHooks.beginPlace();
