@@ -1,0 +1,40 @@
+/* viewmodel module: GUN tab */
+#tGun .gunwrap { display: flex; gap: 12px; align-items: flex-start; }
+#tGun .gunleft { flex: 0 0 236px; display: flex; flex-direction: column; gap: 6px; }
+#tGun .gunstage { position: relative; width: 236px; height: 190px; border: 1px solid rgba(127,247,255,.28);
+  background: #070b10; overflow: hidden; box-shadow: inset 0 0 24px rgba(0,0,0,.6); }
+#gunPrev { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#tGun .gunname { position: absolute; left: 8px; top: 6px; pointer-events: none; font-size: 10px; letter-spacing: .14em;
+  text-transform: uppercase; text-shadow: 0 0 4px #000; }
+#tGun .gunname b { display: block; color: #7ff7ff; font-size: 11px; letter-spacing: .1em; }
+#tGun .gunname span { opacity: .8; }
+#tGun .gunhint { position: absolute; right: 7px; bottom: 5px; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; opacity: .45; pointer-events: none; }
+#tGun .gunbtns { gap: 5px; flex-wrap: nowrap; }
+#tGun .gunbtns button { flex: 1; padding: 6px 4px; font-size: 12px; font-weight: 700; }
+#tGun .guninfo { font-size: 10px; opacity: .5; letter-spacing: .06em; }
+#tGun .gunright { flex: 1; min-width: 0; overflow-y: auto; touch-action: pan-y; padding-right: 6px; -webkit-overflow-scrolling: touch; }
+#tGun .gunlbl { margin: 2px 0 6px; }
+#tGun .skingrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+#tGun .skin { position: relative; padding: 0; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.04);
+  text-align: left; overflow: hidden; letter-spacing: 0; }
+#tGun .skin img { display: block; width: 100%; height: 40px; object-fit: cover; pointer-events: none; }
+#tGun .skin span { display: block; font-size: 11px; padding: 3px 5px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tGun .skin.sel { border-color: #7ff7ff; box-shadow: 0 0 0 1px #7ff7ff inset, 0 0 10px rgba(127,247,255,.25); }
+#tGun .skin.sel span { color: #7ff7ff; }
+#tGun .skin .lock { display: none; position: absolute; right: 3px; top: 3px; font-style: normal; font-size: 9px; font-weight: 700;
+  letter-spacing: .06em; padding: 1px 4px; background: rgba(0,0,0,.75); color: #ffa23a; border: 1px solid rgba(255,162,58,.5);
+  align-items: center; gap: 2px; }
+#tGun .skin.locked .lock { display: flex; }
+#tGun .skin.locked img { filter: grayscale(.85) brightness(.45); }
+#tGun .skin.locked span { opacity: .5; }
+#tGun .skin .skinanim { position: absolute; left: 3px; top: 3px; font-style: normal; font-size: 8px; font-weight: 700; padding: 0 3px;
+  background: rgba(0,0,0,.6); color: #7ff7ff; letter-spacing: .1em; }
+#tGun .guncustom { margin-top: 8px; padding: 6px 8px; border: 1px dashed rgba(127,247,255,.3); }
+#tGun .guncustom input[type=color] { width: 46px; height: 26px; padding: 0; border: 1px solid rgba(255,255,255,.3); background: none; }
+#tGun .gunpresets { gap: 5px; margin-bottom: 6px; flex-wrap: nowrap; }
+#tGun .gunpresets button { flex: 1; padding: 5px 2px; font-size: 11px; }
+#tGun .gunopts { font-size: 13px; gap: 2px 12px; }
+#tGun .gunopts label { min-height: 28px; }
+@media (max-width: 560px) { #tGun .gunwrap { flex-direction: column; } #tGun .gunleft { flex: none; } }
+#tGun .gunopts label.rng { display: grid; grid-template-columns: 1fr 130px 34px; }
+#tGun .gunopts input[type=range] { width: 130px; max-width: none; }

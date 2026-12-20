@@ -1,0 +1,47 @@
+/* online play (net.js) */
+#netHud { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); text-align: center; text-shadow: 0 0 3px #000; }
+#netHud.hidden { display: none; }
+#netTimer { font-size: 15px; font-weight: 800; letter-spacing: .08em; padding: 2px 10px; background: rgba(0,0,0,.28); white-space: nowrap; }
+#netMini { font-size: 11px; margin-top: 3px; opacity: .9; line-height: 1.35; }
+#netMini div { white-space: nowrap; }
+#netMini .me { color: #7ff7ff; font-weight: 700; }
+#netBoard { display: none; margin-top: 8px; padding: 10px 16px; background: rgba(8,14,18,.86); border: 1px solid rgba(127,247,255,.25); text-shadow: none; min-width: 300px; }
+#netBoard.on { display: block; }
+#netBoard > b { display: block; font-size: 15px; letter-spacing: .06em; }
+#netBoard > span { display: block; font-size: 11px; opacity: .65; margin-bottom: 6px; }
+#netBoard table, #netEnd table { border-collapse: collapse; width: 100%; font-size: 14px; }
+#netBoard th, #netEnd th { font-size: 10px; letter-spacing: .12em; opacity: .6; font-weight: 400; padding: 2px 8px; }
+#netBoard td, #netEnd td { padding: 3px 8px; text-align: center; }
+#netBoard td:nth-child(2), #netEnd td:nth-child(2) { text-align: left; font-weight: 700; }
+#netBoard td small, #netEnd td small { font-size: 9px; opacity: .55; letter-spacing: .1em; }
+#netBoard tr.me td, #netEnd tr.me td { color: #7ff7ff; }
+#netTags { position: absolute; inset: 0; overflow: hidden; }
+.netTag { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; white-space: nowrap; will-change: transform; }
+.netTag small { font-size: 8px; font-weight: 400; opacity: .6; margin-left: 4px; letter-spacing: .1em; }
+#netEnd { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; padding: 16px 24px; min-width: 320px;
+  background: rgba(8,14,18,.9); border: 1px solid rgba(127,247,255,.3); text-align: center; }
+#netEnd.on { display: block; }
+#netEnd h2 { margin: 0 0 10px; font-size: 26px; font-weight: 900; letter-spacing: .08em; color: #7ff7ff; }
+#netEnd p { margin: 10px 0 0; font-size: 12px; opacity: .75; }
+#tNet .netStatus { color: #ffd37a; font-size: 13px; margin: 4px 0 8px; }
+#tNet .hidden { display: none; }
+#tNet .netInfo { font-size: 14px; line-height: 1.5; }
+#tNet .netHint { font-size: 12px; opacity: .65; margin: 4px 0 10px; }
+#tNet .netRow { display: flex; gap: 8px; margin-bottom: 10px; }
+#tNet input[type=text] { font: inherit; font-size: 15px; background: #1a242c; color: #eef3f8; border: 1px solid rgba(255,255,255,.25); padding: 6px 8px; min-width: 0; }
+#tNet .netRow input { flex: 1; }
+#tNet .settings input[type=text] { width: 150px; }
+#tNet .netSrv { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 6px; text-align: left; }
+#tNet .netSrv span { font-size: 12px; opacity: .7; }
+#tNet #netServed .netSrv { border-color: #46e6f0; }
+/* phones: the pause button sits at the top centre, so the match bar goes under the score */
+#netHud.touch { left: max(12px, env(safe-area-inset-left)); top: 34px; transform: none; text-align: left; }
+#netHud.touch #netTimer { font-size: 13px; padding: 2px 8px; }
+#hud.netTouch #feed { top: 118px; }
+#netHud.touch #netBoard { min-width: 280px; }
+#tNet .netCode { display: block; font-size: 13px; letter-spacing: .12em; margin: 6px 0; }
+#tNet .netCode b { font-size: 26px; color: #7ff7ff; letter-spacing: .18em; margin-left: 8px; }
+#tNet #netAddr { text-transform: uppercase; letter-spacing: .1em; }
+#tNet .netInfo .netHint { display: block; }
+#tNet .netLink { display: flex; gap: 8px; margin: 8px 0 6px; }
+#tNet .netLink input { flex: 1; font-size: 13px !important; color: #9fdfe6 !important; }

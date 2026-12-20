@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Aimyard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- in-game HUD -->
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="hitmark"></div>
+  <div id="fps">0 fps</div>
+  <div id="acc">
+    <div><span id="accBeam">0%</span><small>beam</small></div>
+    <div><span id="accRail">0%</span><small>rail</small></div>
+  </div>
+  <div id="score"><span id="kills">0</span><small>frags</small><span id="deaths">0</span><small>deaths</small></div>
+  <div id="health"><span id="hp">200</span><div id="hpbar"><i></i></div></div>
+  <div id="weapons"><b id="wBeam">BEAM</b><b id="wRail">RAIL</b></div>
+  <div id="railcd"><i></i></div>
+  <div id="feed"></div>
+  <div id="dmgLayer"></div>
+  <div id="lowHp"></div>
+  <div id="dmgDir"><i></i></div>
+  <div id="deathOv"><b id="deathMsg">FRAGGED</b><small>respawning</small></div>
+  <div id="spawnFade"></div>
+  <div id="runbar"><span id="runTime">60.0</span><span id="runScore">0</span><small id="runName"></small></div>
+  <div id="countdown"></div>
+  <div id="reflexMsg"></div>
+</div>
+
+<!-- results -->
+<div id="results" class="hidden">
+  <div class="panel">
+    <p class="sub" id="resName"></p>
+    <div id="resScore">0</div>
+    <div id="resBest"></div>
+    <div id="resStats"></div>
+    <div id="resHist"></div>
+    <div class="row"><button id="resRetry" class="big half">RETRY</button><button id="resMenu" class="big half alt">MENU</button></div>
+  </div>
+</div>
+
+<!-- touch controls -->
+<div id="touch" class="hidden">
+  <div id="stickBase"><div id="stickKnob"></div></div>
+  <div class="tbtn" id="bFire">FIRE</div>
+  <div class="tbtn" id="bJump">JUMP</div>
+  <div class="tbtn" id="bDash">DASH</div>
+  <div class="tbtn" id="bSwap">SWAP</div>
+  <div class="tbtn" id="bFireL">FIRE</div>
+  <div class="tbtn" id="bBeam">BEAM</div>
+  <div class="tbtn" id="bRail">RAIL</div>
+  <div class="tbtn" id="bMenu">II</div>
+  <div id="stickZone"></div>
+  <div id="editbar">
+    <b id="eSel">Tap a button to edit it</b>
+    <label>Size <input type="range" id="eSize" min="36" max="180" step="2"></label>
+    <label>Show <input type="checkbox" id="eShow"></label>
+    <label>Opacity <input type="range" id="eOp" min="0.15" max="1" step="0.05"></label>
+    <label>Move-stick area <input type="range" id="eZone" min="0.25" max="0.6" step="0.01"></label>
+    <button id="eReset">Reset</button>
+    <button id="eDone" class="sel">Done</button>
+  </div>
+</div>
+
+<!-- menu -->
+<div id="menu">
+  <div class="panel">
+    <h1>AIMYARD</h1>
+    <p class="sub">arena aim practice</p>
+    <div class="row tabs">
+      <button data-tab="tPlay" class="tab sel">PLAY</button>
+      <button data-tab="tNet" class="tab">MULTIPLAYER</button>
+      <button data-tab="tTrain" class="tab">TRAINING</button>
+      <button data-tab="tSet" class="tab">SETTINGS</button>
+      <button data-tab="tCross" class="tab">CROSSHAIR</button>
+      <button data-tab="tGun" class="tab">GUN</button>
+      <button data-tab="tGfx" class="tab">GRAPHICS</button>
+      <button data-tab="tProg" class="tab">CAREER</button>
+    </div>
+
+    <section id="tPlay" class="tabpage">
+      <p class="label">Free duel vs the bot</p>
+      <div class="row maps"></div>
+      <p class="mapdesc" id="mapDesc"></p>
+      <button id="play" class="big">PLAY</button>
+      <button id="editCtl" class="wide">EDIT TOUCH CONTROLS</button>
+    </section>
+
+    <section id="tNet" class="tabpage hidden"></section>
+
+    <section id="tTrain" class="tabpage hidden">
+      <p class="label">Timed scenarios with scores and personal bests</p>
+      <div id="scenList"></div>
+    </section>
+
+    <section id="tSet" class="tabpage hidden">
+      <div class="settings">
+        <p class="label full">Aiming</p>
+        <label>Gyro aiming <input type="checkbox" id="sGyro"></label>
+        <label>Gyro only while firing <input type="checkbox" id="sGyroFire"></label>
+        <label>Gyro sensitivity <input type="range" id="sGyroScale" min="0.2" max="4" step="0.05"><output></output></label>
+        <label>Gyro vertical ratio <input type="range" id="sGyroV" min="0.3" max="2" step="0.05"><output></output></label>
+        <label>Invert gyro vertical <input type="checkbox" id="sGyroInv"></label>
+        <label>Touch look speed <input type="range" id="sTouch" min="0.05" max="0.6" step="0.01"><output></output></label>
+        <label>Mouse sensitivity <input type="range" id="sMouse" min="0.2" max="4" step="0.05"><output></output></label>
+        <label>Field of view <input type="range" id="sFov" min="80" max="120" step="1"><output></output></label>
+        <p class="label full">Controls</p>
+        <label>Beam: tap fire to toggle on / off <input type="checkbox" id="sBeamToggle"></label>
+        <label>Swiping on the fire button aims <input type="checkbox" id="sFireAim"></label>
+        <label>Dash power (m/s) <input type="range" id="sDashPow" min="13" max="36" step="1"><output></output></label>
+        <label>Show my beam <input type="checkbox" id="sBeamVis"></label>
+        <label>Show enemy beam <input type="checkbox" id="sEnemyBeamVis"></label>
+        <label>Footstep sounds <input type="checkbox" id="sFootsteps"></label>
+        <label>Damage direction indicator <input type="checkbox" id="sDmgDir"></label>
+        <p class="label full">Targets and bot</p>
+        <label>Target color <select id="sTgt">
+          <option value="#ff2e63">Red</option><option value="#ffd400">Yellow</option><option value="#00ff9c">Green</option>
+          <option value="#2ee6ff">Cyan</option><option value="#ff7a00">Orange</option><option value="#ffffff">White</option></select></label>
+        <label>Hitbox <select id="sHitbox"><option value="cyl">Cylinder</option><option value="box">Box</option><option value="off">Hidden</option></select></label>
+        <label>Bot skill <input type="range" id="sSkill" min="1" max="5" step="1"><output></output></label>
+        <label>Bot fights back <input type="checkbox" id="sBotFire"></label>
+        <p class="label full">Sound, movement, video</p>
+        <label>Hit sound <select id="sHitSnd"><option value="tick">Tick</option><option value="pop">Pop</option><option value="bell">Bell</option><option value="off">Off</option></select></label>
+        <label>Volume <input type="range" id="sVol" min="0" max="1" step="0.05"><output></output></label>
+        <label>Air control <input type="checkbox" id="sAir"></label>
+        <p class="label full">Health</p>
+        <label>Health regeneration <input type="checkbox" id="sRegen"></label>
+        <label>Regen delay (s) <input type="range" id="sRegenDelay" min="0" max="10" step="0.5"><output></output></label>
+        <label>Regen rate (hp/s) <input type="range" id="sRegenRate" min="2" max="60" step="1"><output></output></label>
+        <label>Health pickups <input type="checkbox" id="sPickups"></label>
+        <label>Render scale <input type="range" id="sRes" min="0.5" max="1.5" step="0.05"><output></output></label>
+        <button id="calib">Recalibrate gyro (lay phone still)</button>
+      </div>
+    </section>
+
+    <section id="tCross" class="tabpage hidden"></section>
+    <section id="tGun" class="tabpage hidden"></section>
+    <section id="tGfx" class="tabpage hidden"></section>
+    <section id="tProg" class="tabpage hidden"></section>
+    <p class="hint" id="hint"></p>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

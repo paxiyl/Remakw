@@ -1,0 +1,96 @@
+/* Aimyard crosshair module styles (loaded by crosshair.js) */
+
+/* ---- crosshair SVG states (in-game + previews) ---- */
+.chsvg { overflow: visible; }
+.chsvg .rrRing { display: none; }
+.chsvg.rrOn .rrRing { display: inline; }
+.chsvg .colf { transition: fill .14s ease-out; }
+.chsvg .cols { transition: stroke .14s ease-out; }
+.chsvg.rr-tint.rrOn .colf { fill: var(--chrr); }
+.chsvg.rr-tint.rrOn .cols { stroke: var(--chrr); }
+.chsvg.rr-glow.rrOn { filter: drop-shadow(0 0 1.5px var(--chrr)) drop-shadow(0 0 3px var(--chrr)); }
+svg.chsvg.chflash.chflash .colf { fill: var(--chf); transition: none; }
+svg.chsvg.chflash.chflash .cols { stroke: var(--chf); transition: none; }
+#crosshair { pointer-events: none; }
+
+/* ---- editor tab ---- */
+#menu .panel:has(#tCross:not(.hidden)) { width: min(880px, 96vw); }
+.chx { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 16px; align-items: start; font-size: 13px; }
+.chx-left { position: sticky; top: 6px; display: flex; flex-direction: column; gap: 6px; z-index: 1; }
+.chx-right { min-width: 0; }
+.chx button.sm { padding: 5px 8px; font-size: 12px; letter-spacing: .06em; min-height: 32px; }
+.chx button:disabled { opacity: .35; }
+.chx-row { display: flex; gap: 6px; align-items: center; }
+.chx-row > button.sm { flex: 1; }
+.chx-sp { flex: 1; }
+.chx-mini { font-size: 10px; letter-spacing: .16em; opacity: .6; width: 34px; }
+
+.chx-prev { position: relative; height: 150px; border: 1px solid rgba(255,255,255,.22); display: flex; align-items: center; justify-content: center;
+  overflow: hidden; touch-action: manipulation; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.chx-prevhost { line-height: 0; }
+.chx-tag { position: absolute; left: 6px; top: 4px; font-size: 10px; letter-spacing: .14em; color: #fff; opacity: .75; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
+.bg-dark { background: #0a0d11; }
+.bg-light { background: #e7ebef; }
+.bg-grey { background: linear-gradient(180deg, #7f8c99 0%, #9aa6b0 46%, #5d646b 46.5%, #4a5056 100%); }
+.bg-checker { background: repeating-conic-gradient(#8a8f95 0 25%, #3a3e43 0 50%) 0 0 / 14px 14px; }
+.chx-bgb { width: 32px; height: 32px; padding: 0; flex: none; border: 2px solid rgba(255,255,255,.25); }
+.chx-bgb.sel { border-color: #46e6f0; box-shadow: 0 0 0 1px #46e6f0; }
+.chx-zoom { display: flex; align-items: center; gap: 4px; }
+.chx-zoom button.sm { width: 32px; padding: 0; flex: none; font-size: 16px; }
+.chx-zoomv { width: 24px; text-align: center; font-size: 12px; opacity: .85; }
+.chx-check { display: flex; align-items: center; gap: 6px; font-size: 13px; min-height: 28px; }
+.chx-check input { width: 20px; height: 20px; margin: 0; }
+.chx-reset { width: 100%; }
+.chx-reset[data-armed="1"] { border-color: #ff6b6b; color: #ff9b9b; }
+
+/* presets */
+.chx-h { margin-top: 0; }
+.chx-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; margin-bottom: 6px; }
+.chx-pre { position: relative; padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; letter-spacing: .05em; min-width: 0; }
+.chx-pre span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chx-pre .pv { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; background: linear-gradient(180deg, #59636d, #3b4248); overflow: hidden; line-height: 0; }
+.chx-pre.sel { border-color: #46e6f0; color: #46e6f0; background: rgba(70,230,240,.1); }
+.chx-pre.locked .pv { filter: grayscale(1) brightness(.5); }
+.chx-pre.locked::after { content: '🔒'; position: absolute; top: 18px; left: 50%; transform: translateX(-50%); font-size: 16px; }
+.chx-del { position: absolute; top: 0; right: 0; width: 26px; height: 26px; line-height: 26px; text-align: center; font-size: 12px;
+  background: rgba(0,0,0,.55); color: #ff9b9b; }
+.chx-empty { grid-column: 1 / -1; margin: 0; font-size: 12px; opacity: .55; }
+.chx-saverow { margin-bottom: 2px; }
+.chx-text { font: inherit; font-size: 13px; background: #121a21; color: #eef3f8; border: 1px solid rgba(255,255,255,.25); padding: 6px 8px; min-height: 32px; box-sizing: border-box; flex: 1; min-width: 0; }
+.chx-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.chx-msg { display: block; min-height: 16px; font-size: 12px; opacity: .8; margin: 2px 0 4px; }
+.chx-msg.ok { color: #6dffb0; }
+.chx-msg.err { color: #ff7b7b; opacity: 1; }
+
+/* control sections */
+.chx-sec { margin-bottom: 4px; }
+.chx-sech { display: flex; align-items: center; justify-content: space-between; }
+.chx-sech .label.full { margin: 10px 0 4px; }
+.chx-sech .chx-check { font-size: 12px; margin-top: 6px; }
+.chx .settings.chx-grid { gap: 2px 18px; font-size: 13px; }
+.chx .settings.chx-grid label { min-height: 36px; }
+.chx .settings.chx-grid label > span:first-child { white-space: nowrap; }
+.chx .settings.chx-grid input[type=range] { max-width: 120px; min-width: 50px; }
+.chx .settings.chx-grid output { width: 36px; font-size: 12px; }
+.chx .settings.chx-grid.dim { opacity: .45; }
+.chx-wide { grid-column: 1 / -1; }
+.chx-note { margin: 0; font-size: 11px; opacity: .55; align-self: center; }
+.chx input[type=color] { width: 48px; height: 32px; padding: 0 2px; border: 1px solid rgba(255,255,255,.3); background: #121a21; cursor: pointer; flex: none; }
+.chx input[type=color].linked { opacity: .45; }
+.chx-colpair { display: flex; align-items: center; gap: 8px; }
+.chx-colpair input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+.chx-seg { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.chx-seg button.sm { min-width: 34px; padding: 4px 7px; }
+.chx-swatches { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0 4px; }
+.chx-sw { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); }
+.chx-sw.sel { border-color: #fff; box-shadow: 0 0 0 2px #46e6f0; }
+
+@media (max-width: 640px) {
+  .chx { grid-template-columns: 1fr; }
+  .chx-left { position: static; }
+}
+@media (max-width: 760px) {
+  .chx .settings.chx-grid { grid-template-columns: 1fr; }
+}
+.chx-sec .chx-row, .chx-saverow { margin-bottom: 6px; }
+.chx-sec .chx-row > button.sm, .chx-saverow > button.sm { flex: none; min-width: 96px; }
