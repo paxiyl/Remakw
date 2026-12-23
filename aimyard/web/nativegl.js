@@ -131,6 +131,7 @@ export function createNativeGL(bridge, canvas) {
     getSupportedExtensions: () => ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'OES_texture_float_linear', 'EXT_texture_filter_anisotropic'].filter((e) => R.getExtension(e)),
     getExtension: (e) => (/^(EXT_color_buffer_(half_)?float|OES_texture_float_linear|EXT_texture_filter_anisotropic)$/.test(e) ? R.getExtension(e) : null),
     getParameter(p) {
+      if (p === 0x8B4D) return Math.min(32, R.getParameter(p)); // combined texture units: the page's driver may offer more than the native one, 32 is guaranteed
       if (p === R.VIEWPORT || p === R.SCISSOR_BOX) return new Int32Array([0, 0, canvas.width, canvas.height]);
       if (p === R.FRAMEBUFFER_BINDING) return fbDraw;
       if (!params.has(p)) params.set(p, R.getParameter(p)); return params.get(p);
