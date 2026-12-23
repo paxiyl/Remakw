@@ -311,6 +311,9 @@ button.danger { border-color: #ff6a5a; color: #ffb3a9; }
 #acc { top: 22%; }
 #hud.training.duel #acc { display: none; }
 
+/* native engine: the picture is on a surface behind this page */
+html.native, html.native body { background: transparent; }
+
 /* results: news goes to a slim row under the panel instead of over the numbers */
 body:has(#results:not(.hidden)) #toasts { top: auto; bottom: 5px; flex-direction: row; width: max-content; max-width: 98vw; overflow: hidden; }
 body:has(#results:not(.hidden)) .toast { padding: 3px 9px; font-size: 11px; white-space: nowrap; box-shadow: none; }

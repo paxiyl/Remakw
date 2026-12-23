@@ -1330,6 +1330,9 @@ function buildUI() {
       <label>FPS limit <span class="gfxPair"><select id="gfxFpsLimit">${FPS_CHOICES.map((v) => `<option value="${v}">${v ? v : 'Unlimited'}</option>`).join('')}<option value="75" data-custom>Custom</option></select><input type="number" id="gfxFpsCustom" class="gfxNum" min="${FPS_MIN}" max="${FPS_MAX}" step="1" inputmode="numeric"></span></label>
       <p class="gfxHint full">VSync off = render as fast as the device allows; on = match the display refresh. The FPS limit works with both (Unlimited = no cap).</p>
       ${check('gfxShowFps', 'Show FPS counter')}
+      ${ctx.native && ctx.native.glStart ? '<label>Engine <select id="gfxEngine"><option value="native">Native (fastest)</option><option value="web">Web</option></select></label><p class="gfxHint full" id="gfxEngineInfo"></p>' : ''}
+      <button id="gfxBench" class="gfxReset">SPEED TEST</button>
+      <p class="gfxHint full" id="gfxBenchOut">Measures the real frame rate with your settings, without VSync or a limit.</p>
 
       <p class="label full">Performance</p>
       <label>Render scale <input type="range" id="gfxRes" min="0.5" max="1.5" step="0.05"><output></output></label>
@@ -1430,6 +1433,18 @@ function buildUI() {
     ctx.saveSettings();
   });
   limNum.addEventListener('change', syncFrameUI);
+  const eng = root.querySelector('#gfxEngine');
+  if (eng) {
+    eng.value = S.engine === 'web' ? 'web' : 'native';
+    root.querySelector('#gfxEngineInfo').textContent = ctx.nativeGL ? 'Running on the native engine: same picture, drawn directly by the phone’s GPU.'
+      : S.engineError ? 'The native engine stopped with: ' + S.engineError + '. Using the web engine. Choose Native to try again.'
+      : S.engine === 'web' ? 'Running on the web engine.' : 'The native engine did not start on this phone, using the web engine.';
+    eng.addEventListener('change', () => {
+      S.engine = eng.value; S.engineError = ''; ctx.saveSettings();
+      if (eng.value === 'native' && ctx.native.glReset) ctx.native.glReset();
+      location.reload();
+    });
+  }
   // environment detail: core key, rooftops.js rebuilds the map on the 'setting' event
   ctx.ui.bindSetting(root.querySelector('#gfxEnv'), 'envDetail', 'str', () => { markCustomIfDiffers(); syncPresetButtons(); });
 

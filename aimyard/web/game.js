@@ -11,8 +11,10 @@ import * as ModProg from './progression.js';
 import * as ModRoof from './rooftops.js';
 import * as ModPerf from './perf.js';
 import * as ModNet from './net.js';
+import * as ModBench from './bench.js';
 import { createBotAI, STYLES } from './botai.js';
 import { createTraining } from './training.js';
+import { createNativeGL } from './nativegl.js';
 
 // ------------------------------------------------------------------ settings
 // An imported backup is written on the next start, before any module reads or saves.
@@ -40,7 +42,7 @@ const DEFAULTS = {
   // 3.0: opponent
   botStyle: 'mixed', botJump: 15, botRail: 1, botRailTell: true, botRetreat: 'smart', botDash: true, botAdapt: false,
   // 3.0: match and training
-  matchMode: 'endless', trainAutoFire: false, trainCount: 3, trainPace: true, roomTheme: 'carbon', killSnd: 'chime',
+  matchMode: 'endless', engine: 'native', trainAutoFire: false, trainCount: 3, trainPace: true, roomTheme: 'carbon', killSnd: 'chime',
 };
 let savedRaw = localStorage.getItem('aimyard.settings');
 let saved = {};
@@ -88,7 +90,14 @@ const MAXHP = 200;
 
 // ------------------------------------------------------------------ renderer
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+// Android app: the picture goes to the native engine (nativegl.js -> GlEngine.java) and the
+// WebView only shows the HUD and menus on top of it. Everywhere else: plain WebGL.
+let nativeGL = null;
+if (NATIVE && NATIVE.glStart && S.engine !== 'web') {
+  try { if (NATIVE.glStart()) nativeGL = createNativeGL(NATIVE, canvas); } catch (e) { console.error('native engine', e); nativeGL = null; }
+  if (nativeGL) document.documentElement.classList.add('native');
+}
+const renderer = new THREE.WebGLRenderer({ canvas, context: nativeGL ? nativeGL.gl : undefined, antialias: false, powerPreference: 'high-performance' });
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(90, 1, 0.05, 520);
 camera.rotation.order = 'YXZ';
@@ -101,7 +110,9 @@ function hfovToV(h, aspect) {
 // (or the FPS limit), the render scale steps down (to 60% at most) and climbs
 // back when there is headroom. Only the pixel count changes, never the game.
 let dynScale = 1, dynLow = 0, dynHigh = 0;
-function displayHz() {
+let hzCache = 0;
+function displayHz() { return hzCache || (hzCache = readHz()); }
+function readHz() {
   try { if (NATIVE && NATIVE.refreshRate) { const r = +NATIVE.refreshRate(); if (r >= 30 && r <= 500) return r; } } catch (e) { /* bridge optional */ }
   return 60;
 }
@@ -118,6 +129,7 @@ function dynResUpdate(fps) {
     if (++dynHigh >= 6) { dynScale = Math.min(1, Math.round((dynScale + 0.1) * 10) / 10); dynHigh = 0; resize(); }
   } else if (dynHigh > 0) dynHigh = 0;
 }
+let hudT = 0;
 let baseFov = 90, fovKick = 0;
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -868,10 +880,13 @@ function emitSparks(p, n, speed) {
 function wallSparks(p, n, speed) { if (S.wallFx !== false) emitSparks(p, n, speed); }
 function hitSparks(p, n, speed) { if (S.hitFx !== false) emitSparks(p, n, speed); }
 function killSparks(p, n, speed) { if (S.killFx !== false) emitSparks(p, n, speed); }
+let sparksLive = true;
 function updateSparks(dt) {
+  if (!sparksLive && !sparkLife.some((v) => v > 0)) return; // nothing in the air: no work, no upload
+  sparksLive = false;
   for (let k = 0; k < SPARKS; k++) {
     if (sparkLife[k] <= 0) { sparkPos[k * 3 + 1] = -999; continue; }
-    sparkLife[k] -= dt;
+    sparkLife[k] -= dt; sparksLive = true;
     sparkVel[k * 3 + 1] -= 12 * dt;
     sparkPos[k * 3] += sparkVel[k * 3] * dt; sparkPos[k * 3 + 1] += sparkVel[k * 3 + 1] * dt; sparkPos[k * 3 + 2] += sparkVel[k * 3 + 2] * dt;
   }
@@ -1918,7 +1933,8 @@ if (!NATIVE && 'DeviceMotionEvent' in window) {
 }
 function takeGyro() {
   let y = 0, p = 0;
-  if (NATIVE) {
+  if (nativeGL) [y, p] = nativeGL.takeGyro();
+  else if (NATIVE) {
     const s = NATIVE.takeGyro();
     if (s) { const parts = s.split(','); y = +parts[0] || 0; p = +parts[1] || 0; }
   } else { y = webGyroYaw; p = webGyroPitch; webGyroYaw = webGyroPitch = 0; }
@@ -2272,10 +2288,14 @@ function botFell() {
 // VSync on: requestAnimationFrame (display refresh). Optional FPS limit in both.
 const loopChan = new MessageChannel();
 let nextDue = 0, renderCount = 0;
+// menus never need more than 120 pictures a second: the phone stays cool for the match
+let bench = false, waitMs = 0; // speed test running; ms spent waiting for the GPU
+const vsyncOn = () => S.vsync && !bench;
+const frameLimit = () => { if (bench) return 0; const lim = +S.fpsLimit || 0; return state === 'play' ? lim : lim ? Math.min(lim, 120) : 120; };
 function scheduleFrame() {
   if (document.hidden) { requestAnimationFrame(loopEntry); return; } // paused while hidden
-  if (S.vsync) { requestAnimationFrame(loopEntry); return; }
-  const lim = +S.fpsLimit || 0;
+  if (vsyncOn()) { requestAnimationFrame(loopEntry); return; }
+  const lim = frameLimit();
   if (lim > 0) {
     const wait = nextDue - performance.now();
     if (wait > 2) { setTimeout(() => loopChan.port2.postMessage(0), wait - 1); return; }
@@ -2283,38 +2303,90 @@ function scheduleFrame() {
   loopChan.port2.postMessage(0);
 }
 loopChan.port1.onmessage = () => loopEntry();
+let waitFrom = 0;
 function loopEntry() {
   // VSync off: at most MAX_IN_FLIGHT frames queued on the GPU. Without this the page
   // queues frames faster than the GPU finishes them, starving the compositor (the
   // displayed rate drops with long hitches while the counter shows hundreds of fps).
   // Polled with setTimeout(0): no busy wait.
-  if (gpuFences.length && (S.vsync || document.hidden)) dropFences();
+  if (gpuFences.length && (vsyncOn() || document.hidden)) dropFences();
   else if (gpuFences.length >= MAX_IN_FLIGHT) {
     const gl = renderer.getContext();
     if (gl.isContextLost()) dropFences();
-    else if (gl.getSyncParameter(gpuFences[0], gl.SYNC_STATUS) !== gl.SIGNALED) { setTimeout(loopEntry, 0); return; }
-    else gl.deleteSync(gpuFences.shift());
+    else if (gl.getSyncParameter(gpuFences[0], gl.SYNC_STATUS) !== gl.SIGNALED) { waitFrom = waitFrom || performance.now(); setTimeout(loopEntry, 0); return; }
+    else { gl.deleteSync(gpuFences.shift()); if (waitFrom) { waitMs += performance.now() - waitFrom; waitFrom = 0; } }
   }
   const now = performance.now();
-  const lim = +S.fpsLimit || 0;
+  const lim = frameLimit();
   if (lim > 0) {
     const iv = 1000 / lim;
-    if (now < nextDue - (S.vsync ? iv * 0.25 : 2)) { scheduleFrame(); return; }
+    if (now < nextDue - (vsyncOn() ? iv * 0.25 : 2)) { scheduleFrame(); return; }
     nextDue = now - nextDue > iv ? now + iv : nextDue + iv;
   }
   try { frame(now); } catch (e) { console.error(e); }
-  if (!S.vsync) {
+  if (nativeGL) {
+    const t = performance.now();
+    nativeGL.endFrame(vsyncOn() || (lim > 0 && lim <= displayHz() + 1)); // waits here when the GPU is behind
+    waitMs += performance.now() - t;
+    if (nativeGL.error()) { nativeFailed(nativeGL.error()); return; }
+  } else if (!vsyncOn()) {
     const gl = renderer.getContext();
     const f = gl.fenceSync && !gl.isContextLost() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
     if (f) { gpuFences.push(f); gl.flush(); }
   }
   scheduleFrame();
 }
+// the engine could not run something: go back to the web renderer for good (GRAPHICS > Engine turns it on again)
+function nativeFailed(why) {
+  console.error('native engine: ' + why);
+  S.engine = 'web'; S.engineError = String(why).slice(0, 300); saveSettings();
+  location.reload();
+}
 const MAX_IN_FLIGHT = 2;
 const gpuFences = [];
 function dropFences() { const gl = renderer.getContext(); while (gpuFences.length) { const f = gpuFences.shift(); if (!gl.isContextLost()) gl.deleteSync(f); } }
 document.addEventListener('visibilitychange', () => { lastT = performance.now(); });
 
+// write to the page only when something changed: untouched elements cost nothing to show
+const domMemo = new WeakMap();
+const memo = (el, k, v) => { let m = domMemo.get(el); if (!m) domMemo.set(el, m = {}); if (m[k] === v) return false; m[k] = v; return true; };
+const txt = (el, v) => { if (memo(el, 't', v)) el.textContent = v; };
+const sty = (el, k, v) => { if (memo(el, k, v)) el.style[k] = v; };
+const cls = (el, k, on) => { if (memo(el, k, !!on)) el.classList.toggle(k, !!on); };
+function updateHud(dt, now) {
+  txt(hud.hp, Math.max(0, Math.ceil(player.hp)));
+  sty(hud.hpbar, 'width', Math.max(0, player.hp / MAXHP * 100) + '%');
+  cls(hud.health, 'low', player.hp <= 50);
+  txt(hud.accBeam, (player.beamShots ? Math.round(player.beamHits / player.beamShots * 100) : 0) + '%');
+  txt(hud.accRail, (player.railShots ? Math.round(player.railHits / player.railShots * 100) : 0) + '%');
+  txt(hud.kills, player.kills); txt(hud.deaths, player.deaths);
+  cls(hud.wBeam, 'on', player.weapon === 'beam');
+  cls(hud.wRail, 'on', player.weapon === 'rail');
+  sty(hud.railcd, 'width', (player.weapon === 'rail' ? (1 - player.railCd / RAIL_CD) * 100 : 0) + '%');
+  cls(hud.hitmark, 'on', hitmarkT > 0 && S.hitCircle !== false);
+  cls(hitXEl, 'on', hitmarkT > 0 && !!S.hitX);
+  hitmarkT -= dt; // after drawing: every hit shows for at least one frame
+  if ((speedT -= dt) <= 0) {
+    speedT = 0.08;
+    txt(speedEl, S.speedo ? Math.round(Math.hypot(player.vel.x, player.vel.z) * 32) + ' u/s' : '');
+    const L = MATCH[match.mode], left = L.secs ? Math.max(0, L.secs - match.t) : 0;
+    txt(matchEl, NET || run ? '' : L.secs ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') : L.frags ? 'first to ' + L.frags : '');
+  }
+  // damage direction: an arc around the crosshair pointing at the attacker
+  dmgDirT = Math.max(0, dmgDirT - dt);
+  const dOn = dmgDirT > 0 && S.dmgDir !== false && !run;
+  if (dOn) {
+    const src = NET ? NET.dmgFrom : bot.rpos;
+    const rel = Math.atan2(-(src.x - player.rpos.x), -(src.z - player.rpos.z)) - player.yaw;
+    sty(hud.dmgDirI, 'transform', 'rotate(' + (-rel).toFixed(3) + 'rad)');
+  }
+  sty(hud.dmgDir, 'opacity', dOn ? Math.min(1, dmgDirT * 2.2).toFixed(2) : '0');
+  // low health pulse and hurt flash
+  hurtFlash = Math.max(0, hurtFlash - dt * 2.5);
+  const low = !run && player.hp > 0 && player.hp < 50 ? (50 - player.hp) / 50 : 0;
+  const pulse = low ? low * (0.55 + 0.25 * Math.sin(now / 1000 * (4 + 4 * low))) : 0;
+  sty(hud.lowHp, 'opacity', Math.min(1, pulse + hurtFlash * 0.8).toFixed(2));
+}
 function frame(now) {
   const rawDt = (now - lastT) / 1000; lastT = now;
   const dt = Math.min(rawDt, 0.25); // the tick loop is bounded separately (30 ticks)
@@ -2403,45 +2475,14 @@ function frame(now) {
   ctx.render(dt);
   if (dashBtn) { const rdy = player.dashReady && player.dashCd <= 0; if (rdy !== dashBtnRdy) { dashBtnRdy = rdy; dashBtn.classList.toggle('cd', !rdy); } }
 
-  // HUD
-  if (state === 'play') {
-    hud.hp.textContent = Math.max(0, Math.ceil(player.hp));
-    hud.hpbar.style.width = Math.max(0, player.hp / MAXHP * 100) + '%';
-    hud.health.classList.toggle('low', player.hp <= 50);
-    hud.accBeam.textContent = (player.beamShots ? Math.round(player.beamHits / player.beamShots * 100) : 0) + '%';
-    hud.accRail.textContent = (player.railShots ? Math.round(player.railHits / player.railShots * 100) : 0) + '%';
-    hud.kills.textContent = player.kills; hud.deaths.textContent = player.deaths;
-    hud.wBeam.classList.toggle('on', player.weapon === 'beam');
-    hud.wRail.classList.toggle('on', player.weapon === 'rail');
-    hud.railcd.style.width = (player.weapon === 'rail' ? (1 - player.railCd / RAIL_CD) * 100 : 0) + '%';
-    hud.hitmark.classList.toggle('on', hitmarkT > 0 && S.hitCircle !== false);
-    hitXEl.classList.toggle('on', hitmarkT > 0 && !!S.hitX);
-    hitmarkT -= dt; // after drawing: every hit shows for at least one frame
-    if ((speedT -= dt) <= 0) {
-      speedT = 0.08;
-      speedEl.textContent = S.speedo ? Math.round(Math.hypot(player.vel.x, player.vel.z) * 32) + ' u/s' : '';
-      const L = MATCH[match.mode], left = L.secs ? Math.max(0, L.secs - match.t) : 0;
-      matchEl.textContent = NET || run ? '' : L.secs ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') : L.frags ? 'first to ' + L.frags : '';
-    }
-    // damage direction: an arc around the crosshair pointing at the attacker
-    dmgDirT = Math.max(0, dmgDirT - dt);
-    const dOn = dmgDirT > 0 && S.dmgDir !== false && !run;
-    if (dOn) {
-      const src = NET ? NET.dmgFrom : bot.rpos;
-      const rel = Math.atan2(-(src.x - player.rpos.x), -(src.z - player.rpos.z)) - player.yaw;
-      hud.dmgDirI.style.transform = 'rotate(' + (-rel).toFixed(3) + 'rad)';
-    }
-    hud.dmgDir.style.opacity = dOn ? Math.min(1, dmgDirT * 2.2).toFixed(2) : '0';
-    // low health pulse and hurt flash
-    hurtFlash = Math.max(0, hurtFlash - dt * 2.5);
-    const low = !run && player.hp > 0 && player.hp < 50 ? (50 - player.hp) / 50 : 0;
-    const pulse = low ? low * (0.55 + 0.25 * Math.sin(now / 1000 * (4 + 4 * low))) : 0;
-    hud.lowHp.style.opacity = Math.min(1, pulse + hurtFlash * 0.8).toFixed(2);
-  }
+  // HUD: at most 125 updates a second, the display cannot show more
+  hudT += dt;
+  if (state === 'play' && hudT >= 0.0079) updateHud(hudT, now);
+  if (hudT >= 0.0079) hudT = 0;
   fpsN++; fpsT += rawDt;
   if (fpsT >= 0.5) {
     measuredFps = fpsN / fpsT; fpsN = 0; fpsT = 0;
-    if (state === 'play') dynResUpdate(measuredFps);
+    if (state === 'play' && !bench) dynResUpdate(measuredFps);
     hud.fps.textContent = Math.round(measuredFps) + ' fps' + (dynScale < 1 ? ' · ' + Math.round(dynScale * 100) + '%' : '');
   }
 }
@@ -2462,7 +2503,7 @@ function defaultViewmodelUpdate(dt, now) {
   vm.position.set(0.2, -0.22 + bob, -0.38 + (player.weapon === 'rail' && player.railCd > RAIL_CD - 0.15 ? 0.05 : 0));
 }
 const ctx = {
-  THREE, scene, camera, renderer, canvas, isTouch, native: NATIVE,
+  THREE, scene, camera, renderer, canvas, isTouch, native: NATIVE, nativeGL,
   S, DEFAULTS, saveSettings, addDefaults,
   on, emit,
   player, bot, getRun: () => run, getState: () => state,
@@ -2493,7 +2534,8 @@ const ctx = {
   fx: { FX, beamMat, beamGlow, sparks },
   botModel: () => bot.model,
   // online play (net.js). setNet(adapter) enters online mode, setNet(null) leaves it.
-  setNet: (n) => { NET = n; },
+  setNet: (n) => { NET = n; }, getNet: () => NET,
+  startGame, openMenu, displayHz, renderCount: () => renderCount, waitMs: () => waitMs, setBench: (v) => { bench = !!v; freezeBot = bench; },
   getNet: () => NET,
   net: {
     makeBotModel, updateBotModel, makeHitbox, rayCylinder, rayWorld, canSee, emitSparks, addTrail, showDamage, feed,
@@ -2517,7 +2559,7 @@ const ctx = {
   stats: STATS, scenarios: SCENARIOS,
 };
 window.__aimyardCtx = ctx;
-for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet]]) {
+for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench]]) {
   try { if (mod.init) mod.init(ctx); } catch (e) { console.error('module ' + name + ' failed to init', e); }
 }
 if (!MAPS[S.map] || (MAP_INFO[S.map] && MAP_INFO[S.map].hidden)) S.map = 'courtyard';
@@ -2539,6 +2581,7 @@ window.__aimyard = {
   scene, camera, THREE, getCtx: () => ctx, getWorld: () => worldGroup, getLights: () => ({ hemi, sun }), MAP_INFO, mapIds: () => Object.keys(MAPS), buildMap, getMapFogLive: () => scene.fog,
   setMove: (f, s) => { testMove.f = f; testMove.s = s; }, dash: () => { dashReq = true; },
   // run n physics ticks synchronously with the current inputs (for traversal tests)
+  tick: () => loopEntry(), engine: () => nativeGL,
   fx: () => ({ sparks: sparkIdx, trails: trails.length }), gridOf: () => ai.getGrid(),
   freezeBot: (v) => { freezeBot = !!v; },
   spin: (r) => { testSpin = +r || 0; },

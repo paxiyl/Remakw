@@ -242,7 +242,7 @@ function makeMaterials(matcap) {
     body: gunSurface(matcap), accent: gunSurface(matcap), dark: gunSurface(matcap),
     glow: squashBasic(new THREE.MeshBasicMaterial({ color: 0x46e6f0, toneMapped: false })),
     glowDim: squashBasic(new THREE.MeshBasicMaterial({ color: 0x123a3d, toneMapped: false })),
-    lens: squashBasic(new THREE.MeshBasicMaterial({ color: 0x46e6f0, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })),
+    lens: squashBasic(new THREE.MeshBasicMaterial({ color: 0x46e6f0, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false })),
     flash: squashBasic(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })),
   };
 }
@@ -807,10 +807,17 @@ export function init(ctx) {
     ctx.on('tabOpen', (id) => { if (id === 'tGun') { recheck(); requestAnimationFrame(layout); } });
     ctx.on('resize', () => requestAnimationFrame(layout));
 
+    // the native engine draws to a surface this page cannot read, so there the preview gets a small WebGL renderer of its own
+    let own = null;
+    function ownRenderer() {
+      if (!own) { own = new THREE.WebGLRenderer({ antialias: false }); own.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); own.shadowMap.enabled = false; }
+      const s = own.getSize(_sz); if (s.x !== cv.clientWidth || s.y !== cv.clientHeight) own.setSize(cv.clientWidth, cv.clientHeight, false);
+      return own;
+    }
     const _vp = new THREE.Vector4(), _sc = new THREE.Vector4(), _sz = new THREE.Vector2();
     ctx.on('frame', (dt) => {
       if (ctx.getState() !== 'menu' || !cv.getClientRects().length) return;
-      const r = ctx.renderer;
+      const r = ctx.nativeGL ? ownRenderer() : ctx.renderer;
       const cw = cv.clientWidth, ch = cv.clientHeight; if (!cw || !ch) return;
       r.getSize(_sz);
       const w = Math.min(cw, _sz.x), h = Math.min(ch, _sz.y);

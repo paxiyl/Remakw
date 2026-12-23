@@ -2,6 +2,8 @@ package com.aimyard.game;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -21,9 +23,12 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Hosts the game (bundled in assets/) in a full-screen WebView and feeds it
@@ -32,7 +37,9 @@ import java.io.InputStream;
 public class MainActivity extends Activity implements SensorEventListener {
     private static final String HOST = "https://appassets.aimyard.local/";
 
+    private FrameLayout root;
     private WebView web;
+    private volatile GlView gl;   // native engine, null while the web renderer is used
     private SensorManager sensors;
     private Sensor gyro;
 
@@ -88,8 +95,11 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         requestHighestRefreshRate();
 
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
         web = new WebView(this);
-        setContentView(web);
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
@@ -169,6 +179,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onPause() {
         if (gyro != null) sensors.unregisterListener(this);
+        GlView v = gl;
+        if (v != null && v.healthy()) prefs().edit().putInt("tries", 0).apply(); // left normally, not a crash
         web.evaluateJavascript("window.__aimyard && window.__aimyard.openMenu()", null);
         web.onPause();
         super.onPause();
@@ -183,6 +195,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onDestroy() {
         if (net != null) { net.stop(); net.scanStop(); }
+        if (gl != null) gl.stop();
         web.destroy();
         super.onDestroy();
     }
@@ -232,7 +245,48 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) { }
 
+    // ------------------------------------------------------------------ native engine
+    /** Two starts in a row that never reached 240 frames: something crashes, use the web renderer. */
+    private SharedPreferences prefs() { return getSharedPreferences("engine", MODE_PRIVATE); }
+
+    private boolean startEngine() {
+        final int tries = prefs().getInt("tries", 0);
+        if (tries >= 2) return false;
+        prefs().edit().putInt("tries", tries + 1).commit();
+        final CountDownLatch done = new CountDownLatch(1);
+        runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                if (gl != null) { gl.stop(); root.removeView(gl); gl = null; } // the page was reloaded: start clean
+                GlView v = new GlView(MainActivity.this, refreshHz, new Runnable() { @Override public void run() { prefs().edit().putInt("tries", 0).apply(); } });
+                root.addView(v, 0, new FrameLayout.LayoutParams(-1, -1));
+                root.setBackground(null); getWindow().setBackgroundDrawable(null);
+                web.setBackgroundColor(Color.TRANSPARENT);
+                gl = v;
+            } catch (Throwable t) { gl = null; }
+            done.countDown();
+        } });
+        try { done.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { return false; }
+        return gl != null;
+    }
+
     private class Bridge {
+        /** Starts the native engine; false = the page should draw with WebGL itself. */
+        @JavascriptInterface
+        public boolean glStart() { return startEngine(); }
+
+        /** One piece of the draw stream. Returns the gyro motion ("yaw,pitch"), or "!reason" on failure. */
+        @JavascriptInterface
+        public String glSubmit(String s, int words) {
+            GlView v = gl;
+            if (v == null) return "!no engine";
+            String e = v.submit(s, words);
+            return e.isEmpty() ? takeGyro() : e;
+        }
+
+        /** The player switched the engine on again after a failure. */
+        @JavascriptInterface
+        public void glReset() { prefs().edit().putInt("tries", 0).commit(); }
+
         /** Radians turned since the last call, "yaw,pitch". */
         @JavascriptInterface
         public String takeGyro() {
