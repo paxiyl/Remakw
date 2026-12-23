@@ -56,7 +56,8 @@ final class VideoOut {
     private volatile boolean cancelled = false, done = false;
     private volatile Uri shareUri;
     private volatile long frame = 0;
-    private volatile boolean soundDone = false;
+    private volatile boolean soundDone = false, ended = false;
+    private String missing = "";
     private volatile long swapSince = 0;
     private String noSound = null;
 
@@ -79,7 +80,7 @@ final class VideoOut {
     void swapping(boolean on) { swapSince = on ? SystemClock.uptimeMillis() : 0; }
     /** Time of the next picture, in nanoseconds. */
     long nextTime() { return frame++ * 1000000000L / fps; }
-    String state() { return error != null ? "!" + error : done ? "done " + name + ".mp4" + (noSound == null ? "" : " (without sound: " + noSound + ")") : soundDone ? "run" : "sound"; }
+    String state() { return error != null ? "!" + error : done ? "done " + name + ".mp4" + missing + (noSound == null ? "" : " (without sound: " + noSound + ")") : soundDone ? "run" : "sound"; }
     String error() { return error; }
     Uri uri() { return shareUri; }
 
@@ -155,7 +156,7 @@ final class VideoOut {
         try { if (b != null) pcmOut.write(b); else { pcmOut.close(); soundReady.countDown(); } } catch (Exception e) { fail("sound", e); }
     }
     /** All pictures are drawn. */
-    void end() { try { video.signalEndOfInputStream(); } catch (Exception e) { fail("end", e); } }
+    void end() { ended = true; try { video.signalEndOfInputStream(); } catch (Exception e) { fail("end", e); } }
     void cancel() {
         cancelled = true; soundReady.countDown(); if (writer != null) writer.interrupt();
         try { if (writer != null) writer.join(4000); } catch (InterruptedException e) { /* leaving */ }
@@ -185,6 +186,7 @@ final class VideoOut {
             soundDone = true; // the pictures start now, so that nobody waits for the encoder while it is not being emptied
             MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
             int vt = -1, at = -1, si = 0;
+            long got = 0, lastFrame = 0, lastOut = SystemClock.uptimeMillis();
             while (!cancelled) {
                 int i = video.dequeueOutputBuffer(bi, 100000);
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -194,19 +196,25 @@ final class VideoOut {
                     if (sf != null) at = muxer.addTrack(sf);
                     muxer.start();
                 } else if (i < 0) {
-                    long since = swapSince;
-                    if (since != 0 && SystemClock.uptimeMillis() - since > 12000) throw new Exception("the encoder stopped taking pictures");
+                    // Stuck? A hung encoder may block the drawing, or take every picture and give nothing back. A few pictures inside it
+                    // are normal, and so is a break when the game is in the background.
+                    long now = SystemClock.uptimeMillis(), since = swapSince;
+                    if (!ended && frame - lastFrame < 30) lastOut = now;
+                    if (since != 0 && now - since > 12000 || now - lastOut > 12000) throw new Exception("the encoder hangs, " + got + " of " + frame + " pictures came out");
                 } else {
+                    lastOut = SystemClock.uptimeMillis(); lastFrame = frame;
                     ByteBuffer b = video.getOutputBuffer(i);
                     if (vt >= 0 && bi.size > 0 && (bi.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         for (; at >= 0 && si < snd.size() && snd.get(si).t <= bi.presentationTimeUs; si++) put(at, snd.get(si));
                         b.position(bi.offset); b.limit(bi.offset + bi.size);
-                        muxer.writeSampleData(vt, b, bi);
+                        muxer.writeSampleData(vt, b, bi); got++;
                     }
                     video.releaseOutputBuffer(i, false);
                     if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                         for (; at >= 0 && si < snd.size(); si++) put(at, snd.get(si));
-                        ok = vt >= 0; break;
+                        ok = got > 0; log(got + " of " + frame + " pictures");
+                        if (got < frame) missing = " (the encoder dropped " + (frame - got) + " of " + frame + " pictures)";
+                        break;
                     }
                 }
             }
