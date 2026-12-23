@@ -207,7 +207,7 @@ function updateRemoteBeam(e) {
   const tp = N.rayCylinder(_bo, _bd, P.rpos.x, P.rpos.z, 0.42, P.rpos.y, P.rpos.y + N.PH, tw);
   const end = _bo.addScaledVector(_bd, Math.min(tw, tp));
   const m = e.model;
-  if (m.elbowR) { m.elbowR.updateWorldMatrix(true, false); m.elbowR.localToWorld(_mz.set(0, -0.72, -0.06)); }
+  if (m.muzzle) m.muzzle(_mz);
   else _mz.set(e.rpos.x, e.rpos.y + 1.4, e.rpos.z);
   const len = _mz.distanceTo(end);
   e.beam.position.copy(_mz).lerp(end, 0.5);
@@ -295,7 +295,7 @@ function onMsg(m) {
     case 'R': {
       const e = remotes.get(m.id);
       const a = new THREE.Vector3(m.a[0], m.a[1], m.a[2]), b = new THREE.Vector3(m.b[0], m.b[1], m.b[2]);
-      if (e && e.has) { const mm = e.model; if (mm.elbowR) { mm.elbowR.updateWorldMatrix(true, false); mm.elbowR.localToWorld(a.set(0, -0.72, -0.06)); } mm.recoil = 1; }
+      if (e && e.has) { const mm = e.model; if (mm.muzzle) mm.muzzle(a); mm.recoil = 1; }
       N.addTrail(a, b, 0xffa23a);
       N.worldSound(a, 14, (vol) => { if (vol > 0.08) ctx.sfx.rail(); });
       break;

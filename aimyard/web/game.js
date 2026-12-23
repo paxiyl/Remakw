@@ -14,6 +14,7 @@ import * as ModNet from './net.js';
 import * as ModBench from './bench.js';
 import { createBotAI, STYLES } from './botai.js';
 import { createTraining } from './training.js';
+import { makeModel, createAnimator } from './character.js';
 import { createNativeGL } from './nativegl.js';
 
 // ------------------------------------------------------------------ settings
@@ -894,172 +895,8 @@ function updateSparks(dt) {
 }
 
 // ------------------------------------------------------------------ bot
-// Original opponent: an armored runner with a helmet visor and a small dash
-// thruster pack. Jointed (hips, knees, shoulders, elbows, neck) so the run,
-// strafe, airborne and aim poses read clearly at a distance. The joints are bones
-// of one skeleton and every rigid part is rigidly skinned to its bone, merged per
-// material: the whole figure is 3 draw calls and ~2.5k triangles.
-// list: [geometry, matrix, boneIndex]; returns one non-indexed geometry with rigid skin weights
-function mergeGeos(list) {
-  let n = 0;
-  const parts = list.map(([geo, mtx, bone]) => { const g = (geo.index ? geo.toNonIndexed() : geo.clone()); g.applyMatrix4(mtx); n += g.attributes.position.count; return [g, bone]; });
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-  let o = 0;
-  for (const [g, bone] of parts) {
-    const c = g.attributes.position.count;
-    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
-    for (let i = 0; i < c; i++) { si[(o + i) * 4] = bone; sw[(o + i) * 4] = 1; }
-    o += c; g.dispose();
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-  out.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
-  out.computeBoundingSphere();
-  return out;
-}
-const _bm = new THREE.Matrix4(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(), _bs = new THREE.Vector3(), _bp = new THREE.Vector3();
-function at(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
-  return new THREE.Matrix4().compose(_bp.set(x, y, z), _bq.setFromEuler(_be.set(rx, ry, rz)), _bs.set(sx, sy, sz));
-}
-function makeBotModel() {
-  const g = new THREE.Group();
-  g.rotation.order = 'YXZ'; // yaw first, then the death fall tips it over backward
-  const armor = new THREE.MeshLambertMaterial({ color: 0xd9dde2 });
-  const suit = new THREE.MeshLambertMaterial({ color: 0x2b2f35 });
-  const accent = new THREE.MeshBasicMaterial({ color: 0xffa23a });
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb468, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 12);
-  const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const ball = (r) => new THREE.SphereGeometry(r, 14, 10);
-  const cyl = (r0, r1, h, s = 12) => new THREE.CylinderGeometry(r0, r1, h, s);
-  const cone = (r, h) => new THREE.ConeGeometry(r, h, 10, 1, true);
-  // parts are collected per material in bone space, moved to the bind pose at the end
-  const bones = [], parts = { armor: [], suit: [], accent: [], flame: [] };
-  const rigid = (bone, spec) => {
-    for (const [k, list] of Object.entries(spec)) for (const [geo, mtx] of list) parts[k].push([geo, mtx, bone]);
-  };
-  const joint = (parent, x, y, z) => { const j = new THREE.Bone(); j.position.set(x, y, z); parent.add(j); bones.push(j); return j; };
-  const PI = Math.PI;
-
-  // ---- pelvis
-  const hips = joint(g, 0, 0.94, 0);
-  rigid(hips, {
-    suit: [[cap(0.15, 0.15), at(0, 0, 0, 0, 0, PI / 2, 1, 1, 0.85)]],
-    armor: [
-      [box(0.36, 0.07, 0.25), at(0, 0.075, 0)],                         // belt
-      [box(0.12, 0.15, 0.04), at(0, -0.03, -0.125, 0.12)],              // front plate
-      [box(0.08, 0.1, 0.12), at(-0.19, 0.01, 0.02, 0, 0, 0.12)],        // hip pouches
-      [box(0.08, 0.1, 0.12), at(0.19, 0.01, 0.02, 0, 0, -0.12)],
-    ],
-    accent: [[box(0.06, 0.035, 0.012), at(0, 0.075, -0.128)], [box(0.012, 0.05, 0.1), at(-0.232, 0.01, 0.02)], [box(0.012, 0.05, 0.1), at(0.232, 0.01, 0.02)]],
-  });
-  // ---- abdomen + chest (separate bones: breathing, counter-twist, flinch)
-  const spine = joint(hips, 0, 0.1, 0);
-  rigid(spine, {
-    suit: [[cyl(0.165, 0.19, 0.24), at(0, 0.11, 0, 0, 0, 0, 1, 1, 0.7)]],
-    armor: [[box(0.26, 0.08, 0.05), at(0, 0.07, -0.115, 0.1)], [box(0.28, 0.08, 0.05), at(0, 0.165, -0.12, 0.02)]],
-  });
-  const chest = joint(spine, 0, 0.22, 0);
-  rigid(chest, {
-    suit: [[cyl(0.2, 0.165, 0.3, 14), at(0, 0.1, 0, 0, 0, 0, 1, 1, 0.7)], [cyl(0.068, 0.078, 0.1), at(0, 0.28, 0)]],
-    armor: [
-      [box(0.42, 0.22, 0.08), at(0, 0.12, -0.11, -0.14)],               // chest plate
-      [box(0.34, 0.05, 0.22), at(0, 0.235, -0.01)],                     // collar
-      [ball(0.105), at(-0.255, 0.18, 0, 0, 0, 0.25, 1.2, 0.78, 1.1)],   // shoulder pads
-      [ball(0.105), at(0.255, 0.18, 0, 0, 0, -0.25, 1.2, 0.78, 1.1)],
-      [box(0.36, 0.2, 0.05), at(0, 0.11, 0.12)],                        // back plate
-    ],
-    accent: [
-      [box(0.22, 0.022, 0.012), at(0, 0.17, -0.155, -0.14)],
-      [box(0.06, 0.06, 0.012), at(0, 0.08, -0.152, -0.14)],             // core light
-      [box(0.13, 0.016, 0.06), at(-0.27, 0.215, 0, 0, 0, 0.25)], [box(0.13, 0.016, 0.06), at(0.27, 0.215, 0, 0, 0, -0.25)],
-    ],
-  });
-  // ---- thruster pack with two jets (bones scale the flames)
-  const pack = joint(chest, 0, 0.1, 0.19);
-  rigid(pack, {
-    armor: [[box(0.28, 0.26, 0.1), at(0, 0, 0)], [box(0.3, 0.05, 0.12), at(0, 0.14, 0)]],
-    suit: [[cyl(0.045, 0.06, 0.08), at(-0.08, -0.16, 0.01)], [cyl(0.045, 0.06, 0.08), at(0.08, -0.16, 0.01)], [box(0.16, 0.18, 0.02), at(0, 0.01, 0.055)]],
-    accent: [[box(0.014, 0.2, 0.012), at(-0.11, 0, 0.056)], [box(0.014, 0.2, 0.012), at(0.11, 0, 0.056)], [cyl(0.03, 0.03, 0.012), at(-0.08, -0.2, 0.01)], [cyl(0.03, 0.03, 0.012), at(0.08, -0.2, 0.01)]],
-  });
-  const jetL = joint(pack, -0.08, -0.2, 0.01), jetR = joint(pack, 0.08, -0.2, 0.01);
-  for (const j of [jetL, jetR]) rigid(j, { flame: [[cone(0.045, 0.32), at(0, -0.16, 0, PI)], [cone(0.022, 0.2), at(0, -0.1, 0, PI)]] });
-  // ---- head
-  const neck = joint(chest, 0, 0.3, 0);
-  rigid(neck, {
-    armor: [
-      [ball(0.135), at(0, 0.1, 0.01, 0, 0, 0, 1, 1.1, 1.1)],             // helmet
-      [box(0.03, 0.07, 0.2), at(0, 0.235, 0.03)],                       // crest fin
-      [cyl(0.045, 0.045, 0.05), at(-0.135, 0.09, 0.01, 0, 0, PI / 2)],  // ear pods
-      [cyl(0.045, 0.045, 0.05), at(0.135, 0.09, 0.01, 0, 0, PI / 2)],
-    ],
-    suit: [[ball(0.112), at(0, 0.07, -0.07, 0, 0, 0, 1.05, 0.72, 0.8)], [cyl(0.07, 0.08, 0.07), at(0, -0.01, 0)]],
-    accent: [[ball(0.1), at(0, 0.11, -0.066, 0, 0, 0, 1.14, 0.32, 0.86)], [cyl(0.02, 0.02, 0.012), at(-0.162, 0.09, 0.01, 0, 0, PI / 2)], [cyl(0.02, 0.02, 0.012), at(0.162, 0.09, 0.01, 0, 0, PI / 2)]],
-  });
-  // ---- arms
-  const mkArm = (side) => {
-    const sh = joint(chest, side * 0.255, 0.15, 0);
-    rigid(sh, { suit: [[cap(0.056, 0.2), at(0, -0.14, 0)]], armor: [[cap(0.066, 0.09), at(side * 0.01, -0.1, 0)]], accent: [[box(0.012, 0.07, 0.012), at(side * 0.068, -0.1, -0.02)]] });
-    const el = joint(sh, 0, -0.29, 0);
-    rigid(el, {
-      suit: [[cap(0.05, 0.18), at(0, -0.13, 0)], [ball(0.05), at(0, 0, 0)]],
-      armor: [[cyl(0.064, 0.056, 0.14), at(0, -0.15, 0)], [box(0.075, 0.09, 0.1), at(0, -0.29, 0)]],
-      accent: [[box(0.012, 0.09, 0.012), at(side * 0.064, -0.15, -0.03)]],
-    });
-    return { sh, el };
-  };
-  const L = mkArm(-1), R = mkArm(1);
-  // compact blaster in the right hand: barrel along the forearm (local -Y), grip below (+Z)
-  rigid(R.el, {
-    suit: [[box(0.075, 0.4, 0.095), at(0, -0.43, -0.045)], [box(0.05, 0.05, 0.12), at(0, -0.31, 0.03, -0.3)], [cyl(0.03, 0.03, 0.1), at(0, -0.66, -0.06)]],
-    armor: [[box(0.055, 0.24, 0.035), at(0, -0.45, -0.105)], [box(0.085, 0.12, 0.07), at(0, -0.36, -0.03)]],
-    accent: [[cyl(0.024, 0.024, 0.02), at(0, -0.715, -0.06)], [box(0.08, 0.012, 0.012), at(0, -0.5, -0.125)]],
-  });
-  // ---- legs: thigh, shin, foot (the ankle keeps the foot level and does the toe-off)
-  const mkLeg = (side) => {
-    const hip = joint(hips, side * 0.11, -0.04, 0);
-    rigid(hip, {
-      suit: [[cap(0.078, 0.28), at(0, -0.21, 0)]],
-      armor: [[box(0.13, 0.22, 0.055), at(side * 0.01, -0.18, -0.07, 0.06)], [box(0.05, 0.18, 0.1), at(side * 0.08, -0.2, 0)]],
-      accent: [[box(0.012, 0.12, 0.012), at(side * 0.106, -0.2, -0.02)]],
-    });
-    const knee = joint(hip, 0, -0.43, 0);
-    rigid(knee, {
-      suit: [[cap(0.062, 0.27), at(0, -0.2, 0)]],
-      armor: [[ball(0.072), at(0, 0, -0.045, 0, 0, 0, 1, 1, 0.8)], [box(0.11, 0.26, 0.065), at(0, -0.2, -0.05)]],
-      accent: [[box(0.07, 0.012, 0.012), at(0, -0.1, -0.085)]],
-    });
-    const ankle = joint(knee, 0, -0.42, 0);
-    rigid(ankle, {
-      armor: [[box(0.125, 0.085, 0.27), at(0, -0.02, -0.05)], [box(0.115, 0.06, 0.08), at(0, 0.03, 0.05)]],
-      suit: [[box(0.13, 0.025, 0.28), at(0, -0.07, -0.05)]],
-      accent: [[box(0.1, 0.014, 0.012), at(0, -0.01, -0.186)]],
-    });
-    return { hip, knee, ankle };
-  };
-  const LL = mkLeg(-1), RL = mkLeg(1);
-  // bind pose: bake each part into model space and skin it rigidly to its bone
-  g.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(bones);
-  for (const k of ['armor', 'suit', 'accent', 'flame']) {
-    const list = parts[k].map(([geo, mtx, bone]) => [geo, new THREE.Matrix4().multiplyMatrices(bone.matrixWorld, mtx), bones.indexOf(bone)]);
-    const mesh = new THREE.SkinnedMesh(mergeGeos(list), k === 'armor' ? armor : k === 'suit' ? suit : k === 'accent' ? accent : flameMat);
-    mesh.frustumCulled = false; // posed by bones: the bind-pose bounds don't follow the animation
-    if (k === 'flame') { mesh.renderOrder = 6; mesh.userData.noXray = true; mesh.userData.flame = true; }
-    mesh.bind(skeleton);
-    g.add(mesh);
-  }
-  for (const list of Object.values(parts)) for (const [geo] of list) geo.dispose();
-  return {
-    g, hips, spine, chest, neck, pack, jetL, jetR,
-    legL: LL.hip, legR: RL.hip, kneeL: LL.knee, kneeR: RL.knee, ankleL: LL.ankle, ankleR: RL.ankle,
-    armL: L.sh, armR: R.sh, elbowL: L.el, elbowR: R.el,
-    phase: 0, air: 0, dash: 0, lean: 0, roll: 0, twist: 0, land: 0, flinch: 0, recoil: 0, jet: 0, t: 0,
-    wasGround: true, lastVy: 0, dead: -1,
-  };
-}
+// The model and its animation live in character.js.
+const makeBotModel = makeModel;
 
 function makeHitbox(kind) {
   const grp = new THREE.Group();
@@ -1210,7 +1047,6 @@ function botThink(dt) {
   }
   ai.think(dt);
 }
-const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const recordPlayer = () => ai.record(), resetPlayerHistory = () => ai.resetHistory();
 const _bo = new THREE.Vector3(), _bd = new THREE.Vector3(), _bmz = new THREE.Vector3();
 function botEyeRay() {
@@ -1220,7 +1056,7 @@ function botEyeRay() {
 }
 function botMuzzle(out) {
   const m = bot.model;
-  if (m && m.elbowR) { m.elbowR.updateWorldMatrix(true, false); return m.elbowR.localToWorld(out.set(0, -0.72, -0.06)); }
+  if (m && m.muzzle) return m.muzzle(out);
   return out.set(bot.pos.x, bot.pos.y + 1.4, bot.pos.z);
 }
 function botFireRay(range, dmg, rail) {
@@ -1277,204 +1113,10 @@ function updateBotBeam() {
   if (tw < BEAM_RANGE && tp >= tw && Math.random() < 0.4) wallSparks(end, 1, 2);
 }
 
-const mixN = (a, b, t) => a + (b - a) * t;
-const clamp01 = (v) => Math.max(0, Math.min(1, v));
-const easeOut = (x) => 1 - (1 - x) * (1 - x);
-// death poses. type 0: knees buckle, fall onto the back (headshot: the head snaps
-// back first); type 1: crumple to the knees, fold over, fall face down; type 2: hit
-// from the side: spin away and fall sideways. The model root pivots at the feet.
-function botDeathPose(m, dt, bot = BOT) {
-  m.dead += dt;
-  const d = m.dead, side = m.deathSide || 1;
-  m.hips.rotation.set(0, 0, 0);
-  m.jetL.scale.setScalar(0.001); m.jetR.scale.setScalar(0.001);
-  if (m.deathType === 1) {
-    const b = clamp01(d / 0.28), f = clamp01((d - 0.3) / 0.45), fe = f * f;
-    m.g.rotation.set(-1.45 * fe, bot.yaw, 0);
-    m.hips.position.y = 0.94 - 0.42 * easeOut(b) + 0.2 * fe;
-    m.legL.rotation.set(1.3 * b - 1.0 * f, 0, 0.12); m.legR.rotation.set(1.0 * b - 0.8 * f, 0, -0.12);
-    m.kneeL.rotation.x = -2.0 * b * (1 - 0.7 * f); m.kneeR.rotation.x = -1.8 * b * (1 - 0.7 * f);
-    m.ankleL.rotation.x = m.ankleR.rotation.x = 0.7 * b * (1 - f);
-    // (negative spine / chest / neck pitch = bending forward)
-    m.spine.rotation.set(-0.5 * b * (1 - 0.6 * f), 0.1 * side, 0); m.chest.rotation.set(-0.35 * b * (1 - 0.7 * f), 0, 0);
-    m.armR.rotation.set(0.5 * b + 0.9 * f, 0, -0.2 - 0.5 * f); m.armL.rotation.set(0.4 * b + 1.0 * f, 0, 0.25 + 0.5 * f);
-    m.elbowR.rotation.x = 0.9 - 0.4 * f; m.elbowL.rotation.x = 1.0 - 0.4 * f;
-    m.neck.rotation.set(-0.45 * b * (1 - 0.5 * f), 0.7 * f * side, 0);
-  } else if (m.deathType === 2) {
-    const s = easeOut(clamp01(d / 0.55)), f = clamp01((d - 0.12) / 0.5), fe = f * f;
-    m.g.rotation.set(0, bot.yaw + side * 1.9 * s, -side * 1.45 * fe);
-    m.hips.position.y = 0.94 - 0.12 * s + 0.05 * fe;
-    m.legL.rotation.set(0.2 + 0.4 * s, 0, (side > 0 ? 0.5 : 0.1) * f); m.legR.rotation.set(-0.2 + 0.6 * s, 0, -(side > 0 ? 0.1 : 0.5) * f);
-    m.kneeL.rotation.x = -0.5 * s; m.kneeR.rotation.x = -0.9 * s;
-    m.ankleL.rotation.x = m.ankleR.rotation.x = 0.2 * s;
-    m.spine.rotation.set(0.15 * s, -side * 0.5 * s, -side * 0.3 * f); m.chest.rotation.set(0.1, -side * 0.3 * s, 0);
-    m.armR.rotation.set(0.6 + 1.2 * f, 0, -0.4 - (side < 0 ? 1.4 : 0.3) * f); m.armL.rotation.set(0.5 + 1.0 * f, 0, 0.4 + (side > 0 ? 1.4 : 0.3) * f);
-    m.elbowR.rotation.x = 0.4; m.elbowL.rotation.x = 0.6;
-    m.neck.rotation.set(0.2, -side * 0.3, -side * 0.35 * f);
-  } else {
-    const b = clamp01(d / 0.22), f = clamp01((d - 0.1) / 0.5), fe = f * f, hs = m.deathHead ? clamp01(d / 0.08) * (1 - 0.5 * f) : 0;
-    m.g.rotation.set(1.42 * fe, bot.yaw, 0);
-    m.hips.position.y = 0.94 - 0.22 * b + 0.1 * fe;
-    m.legL.rotation.set(0.55 * b * (1 - 0.75 * f) + 0.12 * f, 0, 0.1 * f); m.legR.rotation.set(0.35 * b * (1 - 0.6 * f) + 0.3 * f, 0, -0.14 * f);
-    m.kneeL.rotation.x = -1.1 * b * (1 - 0.6 * f); m.kneeR.rotation.x = -0.9 * b * (1 - 0.4 * f);
-    m.ankleL.rotation.x = m.ankleR.rotation.x = 0.4 * b;
-    m.spine.rotation.set(0.3 * b - 0.2 * f - 0.25 * hs, 0, 0); m.chest.rotation.set(0.25 * b - 0.2 * hs, 0, 0);
-    m.armR.rotation.set(1.2 + 1.5 * f, 0, -0.3 - 0.4 * f); m.armL.rotation.set(0.9 + 1.7 * f, 0, 0.4 + 0.5 * f);
-    m.elbowR.rotation.x = 0.3; m.elbowL.rotation.x = 0.5;
-    m.neck.rotation.x = 0.35 * f - 0.75 * hs;
-  }
-  if (bot.hitbox) bot.hitbox.visible = false;
-  if (d > 1.15) m.g.visible = false;
-}
-function updateBotModel(dt, bot = BOT) {
-  const m = bot.model;
-  m.t += dt;
-  m.g.position.copy(bot.rpos);
-  if (bot.hitbox) bot.hitbox.rotation.y = -bot.yaw;
-  if (!bot.alive) { if (m.dead >= 0) botDeathPose(m, dt, bot); return; }
-  m.g.rotation.set(0, bot.yaw, 0);
-  if (bot.hitbox && !bot.hitbox.visible) bot.hitbox.visible = true;
-  const k = (r) => Math.min(1, dt * r);
-  // spawn-in: rises out of a crouch with a quick stretch
-  m.spawn = Math.min(1, (m.spawn === undefined ? 1 : m.spawn) + dt * 2.4);
-  const sp0 = 1 - easeOut(m.spawn);
-  const bk = bot === BOT ? botK() : 1;
-  m.g.scale.set((1 + 0.12 * sp0) * bk, (1 - 0.18 * sp0) * bk, (1 + 0.12 * sp0) * bk);
-  // velocity in the model frame (forward = -Z)
-  const sy = Math.sin(bot.yaw), cy = Math.cos(bot.yaw);
-  const fwd = -bot.vel.x * sy - bot.vel.z * cy, right = bot.vel.x * cy - bot.vel.z * sy;
-  const sp = Math.hypot(fwd, right), vy = bot.vel.y;
-  const ground = bot.onGround;
-  // landing impact (from the fall speed) and takeoff
-  if (ground && !m.wasGround) {
-    m.land = clamp01((-m.lastVy - 2) / 10);
-    if (m.land > 0.05 || m.airT > 0.3) sfx.botLand(bot.rpos, m.land);
-  }
-  if (!ground && m.wasGround && vy > 3) { m.takeoff = 1; }
-  m.wasGround = ground; m.lastVy = vy;
-  m.airT = ground ? 0 : (m.airT || 0) + dt;
-  m.land = Math.max(0, m.land - dt * 4);
-  m.takeoff = Math.max(0, (m.takeoff || 0) - dt * 7);
-  m.air += ((ground ? 0 : 1) - m.air) * k(ground ? 20 : 8);
-  if (m.dash > 0.29 && !m.dashSnd) { m.dashSnd = true; sfx.botJet(bot.rpos); }
-  m.dash = Math.max(0, m.dash - dt); if (m.dash < 0.2) m.dashSnd = false;
-  m.flinch = Math.max(0, m.flinch - dt * 5);
-  m.recoil = Math.max(0, m.recoil - dt * 6);
-  const amt = ground ? Math.min(1, sp / MAXSPEED) : 0;
-  const a = m.air, d = Math.min(1, m.dash * 4);
-  // gait blend: forward run / backpedal / side-step
-  const back = fwd < -0.5 ? -1 : 1;
-  m.backK = mixN(m.backK || 0, back < 0 && sp > 1 ? 1 : 0, k(8));
-  m.sideK = mixN(m.sideK || 0, sp > 1 ? Math.abs(right) / sp : 0, k(8));
-  const sideSign = right >= 0 ? 1 : -1;
-  // the legs point along the movement; side-steps turn the hips only part way
-  let twist = sp > 1 ? -Math.atan2(right * back, fwd * back) : 0;
-  twist = Math.max(-0.85, Math.min(0.85, twist)) * (1 - a * 0.6) * (1 - 0.5 * m.sideK);
-  // standing still: the feet stay planted while the upper body turns, then step to catch up
-  const yawRate = m.prevYaw === undefined ? 0 : wrapA(bot.yaw - m.prevYaw) / Math.max(dt, 1e-4);
-  m.prevYaw = bot.yaw;
-  if (m.footYaw === undefined || sp > 1.2 || !ground) { m.footYaw = bot.yaw; m.shuf = 0; }
-  else {
-    const off = wrapA(bot.yaw - m.footYaw);
-    if (Math.abs(off) > 0.55 && !(m.shuf > 0)) { m.shuf = 1; m.shufFoot = off > 0 ? 1 : -1; }
-    if (m.shuf > 0) { m.footYaw += off * k(9); m.shuf = Math.max(0, m.shuf - dt * 3.2); }
-  }
-  const plant = wrapA(m.footYaw - bot.yaw); // lower-body yaw relative to the aim
-  m.twist += (twist + plant - m.twist) * k(10);
-  if (ground) m.phase += dt * sp * (1.05 + 0.3 * m.backK + 0.15 * m.sideK) * back;
-  const ph = m.phase, s1 = Math.sin(ph), c1 = Math.cos(ph);
-  // footstep sounds on each foot plant
-  const stepN = Math.floor(ph / Math.PI);
-  if (ground && amt > 0.25 && stepN !== m.stepN) sfx.botStep(bot.rpos, 0.5 + 0.5 * amt);
-  m.stepN = stepN;
-  // run cycle: thighs swing, knees fold on the recovery half, feet stay level and push off
-  const A = 0.8 * amt * (1 - 0.3 * m.backK) * (1 - 0.35 * m.sideK);
-  let tL = s1 * A, tR = -s1 * A;
-  let kL = 0.1 + amt * (0.15 + 1.25 * Math.pow(Math.max(0, c1), 1.3)), kR = 0.1 + amt * (0.15 + 1.25 * Math.pow(Math.max(0, -c1), 1.3));
-  // side-step: the legs scissor out sideways and cross over
-  const sideSwing = 0.3 * amt * m.sideK;
-  let zL = 0.04 + sideSwing * Math.max(0, s1 * sideSign), zR = -0.04 - sideSwing * Math.max(0, -s1 * sideSign);
-  zL -= sideSwing * 0.5 * Math.max(0, -s1 * sideSign); zR += sideSwing * 0.5 * Math.max(0, s1 * sideSign);
-  // turn-in-place: one quick lifted step
-  if (m.shuf > 0) {
-    const st = Math.sin(Math.PI * (1 - m.shuf));
-    if (m.shufFoot > 0) { tL += 0.25 * st; kL += 0.6 * st; } else { tR += 0.25 * st; kR += 0.6 * st; }
-  }
-  // takeoff: legs snap straight for a moment
-  kL *= 1 - 0.8 * m.takeoff; kR *= 1 - 0.8 * m.takeoff;
-  // airborne: tucked while rising, legs reach down for the landing while falling;
-  // long air time: a slow scissor kick
-  const rise = clamp01(vy / 6), fall = clamp01(-vy / 8);
-  tL = mixN(tL, 0.1 + 0.6 * rise + 0.3 * fall, a); tR = mixN(tR, 0.05 - 0.2 * rise + 0.15 * fall, a);
-  kL = mixN(kL, 0.3 + 1.3 * rise + 0.35 * fall, a); kR = mixN(kR, 0.2 + 0.8 * rise + 0.25 * fall, a);
-  zL = mixN(zL, 0.08, a); zR = mixN(zR, -0.08, a);
-  const sc = clamp01((m.airT - 0.45) * 3) * a * (1 - d);
-  if (sc > 0) { const w = Math.sin(m.airT * 6.5); tL += 0.4 * w * sc; tR -= 0.4 * w * sc; kL += 0.35 * Math.max(0, -w) * sc; kR += 0.35 * Math.max(0, w) * sc; }
-  // dash: legs trail out behind the burst
-  tL = mixN(tL, -0.35, d); tR = mixN(tR, -0.8, d); kL = mixN(kL, 0.9, d); kR = mixN(kR, 1.35, d);
-  // landing squash; spawn crouch
-  tL += 0.4 * m.land + 0.7 * sp0; tR += 0.4 * m.land + 0.7 * sp0; kL += 0.8 * m.land + 1.4 * sp0; kR += 0.8 * m.land + 1.4 * sp0;
-  m.legL.rotation.set(tL, 0, zL); m.legR.rotation.set(tR, 0, zR);
-  m.kneeL.rotation.x = -kL; m.kneeR.rotation.x = -kR;
-  m.ankleL.rotation.x = kL - tL - 0.45 * amt * Math.max(0, -s1) - 0.4 * a;
-  m.ankleR.rotation.x = kR - tR - 0.45 * amt * Math.max(0, s1) - 0.4 * a;
-  m.ankleL.rotation.z = -zL * 0.8; m.ankleR.rotation.z = -zR * 0.8;
-  // pelvis: bob twice per cycle, sway with the stride, dip on landing
-  m.hips.rotation.set(0, m.twist, 0.06 * amt * s1);
-  m.hips.position.y = 0.94 - 0.045 * amt * (0.5 + 0.5 * Math.cos(2 * ph)) - 0.15 * m.land - 0.04 * a * rise - 0.32 * sp0 - 0.03 * (m.shuf > 0 ? Math.sin(Math.PI * (1 - m.shuf)) : 0);
-  // weapon state: rail shouldered (cheek on the stock), beam at the hip; a swap drops the arms
-  const wantRail = bot.weapon === 'rail' ? 1 : 0;
-  m.wpn = mixN(m.wpn === undefined ? wantRail : m.wpn, wantRail, k(9));
-  if (m.lastW !== bot.weapon) { if (m.lastW !== undefined) m.swap = 1; m.lastW = bot.weapon; }
-  m.swap = Math.max(0, (m.swap || 0) - dt * 3.2);
-  const sw = Math.sin(Math.PI * (1 - m.swap)) * (m.swap > 0 ? 1 : 0);
-  const trem = bot.beamOn ? 1 : 0;
-  // hit reactions: twist away from the side the shot came from; headshots snap the head
-  const fs = m.flinchSide || 0, fh = m.flinchHead ? m.flinch : 0;
-  // victory gesture after fragging the player
-  m.taunt = Math.max(0, (m.taunt || 0) - dt);
-  const tw = m.taunt > 0 && ground && !bot.beamOn ? Math.min(1, m.taunt * 4, (1.6 - m.taunt) * 5) : 0;
-  // upper body: counter the hip twist, lean into speed and the dash, roll into strafes
-  const leanT = -Math.min(0.24, sp * 0.02) * (fwd >= 0 ? 1 : -0.5) - 0.5 * d + 0.15 * m.land + 0.08 * m.backK + 0.2 * sp0 - 0.12 * m.recoil - 0.15 * tw;
-  m.lean += (leanT - m.lean) * k(8);
-  const rollT = Math.max(-0.18, Math.min(0.18, -right * 0.018)) * (1 - a) * (1 - 0.5 * m.sideK);
-  m.roll += (rollT - m.roll) * k(8);
-  const breath = Math.sin(m.t * 1.9) * 0.02 * (1 - amt);
-  const jt = trem * 0.012;
-  m.spine.rotation.set(m.lean * 0.6, -m.twist * 0.55 + fs * 0.2 * m.flinch, m.roll - 0.06 * amt * s1 - fs * 0.12 * m.flinch);
-  m.chest.rotation.set(m.lean * 0.4 + breath + 0.35 * m.flinch * (1 - Math.abs(fs)) + (Math.random() - 0.5) * jt,
-    -m.twist * 0.45 - 0.1 * amt * s1 + fs * 0.35 * m.flinch, 0);
-  const lean = m.lean + breath + 0.35 * m.flinch * (1 - Math.abs(fs));
-  // aim: both arms on the gun, pitched at the target; recoil kicks the gun up
-  let pitch = bot.aimPitch;
-  if (pitch === undefined) {
-    const dx = player.rpos.x - bot.rpos.x, dz = player.rpos.z - bot.rpos.z;
-    pitch = Math.atan2(player.rpos.y + 1.1 - (bot.rpos.y + 1.45), Math.hypot(dx, dz) || 1);
-  }
-  pitch = Math.max(-1.0, Math.min(1.0, pitch));
-  const W = m.wpn, drop = -0.95 * sw - 0.9 * sp0;
-  const rj = (Math.random() - 0.5) * jt * 2;
-  let aR = Math.PI / 2 + pitch - lean + 0.45 * m.recoil + drop + 0.06 * W + rj;
-  let aL = Math.PI / 2 - 0.15 + pitch - lean + 0.3 * m.recoil + drop + 0.1 * W + rj;
-  m.armR.rotation.set(aR, 0, -0.08 - 0.06 * W);
-  m.elbowR.rotation.set(0.12 + 0.35 * m.recoil + 0.25 * (1 - W) + 0.6 * sw, 0, 0);
-  m.armL.rotation.set(aL, 0, 0.62 - 0.12 * W);
-  m.elbowL.rotation.set(0.75 - 0.25 * W + 0.5 * sw, 0, 0);
-  if (tw > 0) {
-    // gun arm lowers, free arm pumps the air twice
-    const pump = Math.abs(Math.sin(m.taunt * 9));
-    m.armR.rotation.x = mixN(m.armR.rotation.x, 0.45, tw); m.elbowR.rotation.x = mixN(m.elbowR.rotation.x, 0.5, tw);
-    m.armL.rotation.set(mixN(m.armL.rotation.x, Math.PI - 0.25 + 0.2 * pump, tw), 0, mixN(0.62, 0.3, tw));
-    m.elbowL.rotation.x = mixN(m.elbowL.rotation.x, 0.25 + 0.9 * pump, tw);
-  }
-  m.neck.rotation.set(pitch * 0.6 - lean * 0.8 - 0.3 * m.flinch * (1 - Math.abs(fs)) - 0.6 * fh + 0.25 * tw * 0 - 0.3 * tw,
-    -0.1 * W + fs * 0.25 * m.flinch, -m.roll * 0.5 + 0.12 * W);
-  // thruster flames: flare on the dash, burn while airborne, off on the ground
-  const jetT = d > 0 ? 1.8 : a > 0.5 ? 0.5 + 0.35 * rise : 0;
-  m.jet += (jetT - m.jet) * k(14);
-  const fl = Math.max(0.001, m.jet * (0.85 + 0.3 * Math.random())), w = Math.max(0.001, 0.55 + 0.45 * Math.min(1, m.jet));
-  m.jetL.scale.set(w, fl, w); m.jetR.scale.set(w, fl * (0.9 + 0.2 * Math.random()), w);
-}
+const updateBotModel = ((anim) => (dt, b = BOT) => anim(dt, b))(createAnimator({
+  MAXSPEED, sfx: { botStep: (...a) => sfx.botStep(...a), botLand: (...a) => sfx.botLand(...a), botJet: (...a) => sfx.botJet(...a) },
+  targetOf: () => player.rpos, scale: (b) => (b === BOT ? botK() : 1),
+}));
 
 // ------------------------------------------------------------------ combat
 const hud = {
@@ -2581,7 +2223,7 @@ window.__aimyard = {
   scene, camera, THREE, getCtx: () => ctx, getWorld: () => worldGroup, getLights: () => ({ hemi, sun }), MAP_INFO, mapIds: () => Object.keys(MAPS), buildMap, getMapFogLive: () => scene.fog,
   setMove: (f, s) => { testMove.f = f; testMove.s = s; }, dash: () => { dashReq = true; },
   // run n physics ticks synchronously with the current inputs (for traversal tests)
-  tick: () => loopEntry(), engine: () => nativeGL,
+  updModel: updateBotModel, tick: () => loopEntry(), engine: () => nativeGL,
   fx: () => ({ sparks: sparkIdx, trails: trails.length }), gridOf: () => ai.getGrid(),
   freezeBot: (v) => { freezeBot = !!v; },
   spin: (r) => { testSpin = +r || 0; },
