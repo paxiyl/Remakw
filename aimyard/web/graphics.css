@@ -1,0 +1,22 @@
+/* graphics.js tab styles */
+#tGfx .gfxTop { position: sticky; top: 0; z-index: 2; padding: 4px 0 8px; background: #0b1016; box-shadow: 0 6px 10px -6px rgba(0,0,0,.8); }
+#tGfx .gfxPresets { gap: 6px; }
+#tGfx .gfxPresets button { flex: 1; padding: 7px 4px; font-size: 12px; font-weight: 700; min-width: 0; }
+#tGfx .gfxPresets button.sel { background: #46e6f0; color: #071216; border-color: #46e6f0; }
+#tGfx .gfxInfo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12px; opacity: .85; }
+#tGfx .gfxInfo span { opacity: .75; }
+#tGfx .gfxPeek { padding: 5px 10px; font-size: 11px; white-space: nowrap; touch-action: none; user-select: none; -webkit-user-select: none; }
+#tGfx .gfxSettings label { font-size: 13px; }
+#tGfx .gfxSettings select { max-width: 150px; }
+#tGfx .gfxPair { display: inline-flex; align-items: center; gap: 8px; }
+#tGfx input[type=color] { width: 40px; height: 26px; padding: 0; border: 1px solid rgba(255,255,255,.3); background: none; }
+#tGfx .gfxOff { opacity: .4; }
+#tGfx .gfxReset { grid-column: 1 / -1; margin: 12px 0 4px; }
+#menu.gfxPeeking { background: none; }
+#menu.gfxPeeking .panel > * { visibility: hidden; }
+#menu.gfxPeeking #tGfx, #menu.gfxPeeking #tGfx > * { visibility: hidden; }
+#menu.gfxPeeking #gfxPeek { visibility: visible; }
+#menu.gfxPeeking #tGfx .gfxTop, #menu.gfxPeeking #tGfx .gfxInfo { visibility: hidden; background: none; }
+#tGfx .gfxHint { grid-column: 1 / -1; margin: -2px 0 4px; font-size: 11.5px; opacity: .65; line-height: 1.35; }
+#tGfx .gfxNum { width: 64px; font: inherit; font-size: 13px; padding: 2px 4px; background: #1a242c; color: #eef3f8; border: 1px solid rgba(255,255,255,.25); }
+#tGfx .gfxSettings select#gfxFpsLimit { max-width: 110px; }
