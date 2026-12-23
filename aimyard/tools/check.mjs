@@ -26,6 +26,29 @@ const J = {
     await Promise.all([q.waitForNavigation(), q.evaluate((c) => { __aimyard.importConfig(c); }, code)]); await q.waitForFunction(() => window.__aimyard);
     const s = await q.evaluate(() => ({ f: __aimyard.S.fov, v: __aimyard.S.vol, l: __aimyard.S.layout, b: __aimyard.STATS.wall && __aimyard.STATS.wall.best })); ok('backup restores on a clean install', s.f === 104 && s.v === 0.42 && s.b === 4321 && s.l && s.l.bFire.s === 90, s);
   },
+  async upgrade3() { // every setting of a real 3.0, changed from its default. needs OLD=<port serving the 3.0 web folder>
+    if (!process.env.OLD) { console.log('skip upgrade3 (set OLD=<port of 3.0>)'); return; }
+    const c = await b.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true }), o = await c.newPage();
+    await o.goto('http://localhost:' + process.env.OLD); await o.waitForFunction(() => window.__aimyard); await o.waitForTimeout(300);
+    await o.evaluate(() => {
+      const S = __aimyard.S, pick = {}; document.querySelectorAll('#menu select').forEach((e) => { for (const k in S) if (typeof S[k] === 'string' && S[k] === e.value && !pick[k]) { const x = [...e.options].find((q) => q.value !== e.value); if (x) pick[k] = x.value; } });
+      for (const k in S) { if (k === 'cfgVer') continue; const v = S[k]; if (typeof v === 'boolean') S[k] = !v; else if (typeof v === 'number') S[k] = Math.round((v * 0.9 + 0.01) * 1000) / 1000; else if (/^#/.test(v)) S[k] = '#12ab34'; else if (pick[k]) S[k] = pick[k]; }
+      S.layout = { bFire: { x: 0.7, y: 0.4, s: 80 } }; localStorage.setItem('aimyard.settings', JSON.stringify(S)); localStorage.setItem('aimyard.stats', JSON.stringify({ wall: { best: 777, runs: [] } }));
+    });
+    await o.reload(); await o.waitForFunction(() => window.__aimyard); await o.waitForTimeout(300); // 3.0 tidies out-of-range values itself
+    const store = await o.evaluate(() => { localStorage.setItem('aimyard.settings', JSON.stringify(__aimyard.S)); return { ...localStorage }; });
+    const p = await open(store), was = JSON.parse(store['aimyard.settings']), r = await p.evaluate(() => ({ S: { ...__aimyard.S }, st: __aimyard.STATS.wall.best, ls: { ...localStorage } }));
+    const diff = Object.keys(was).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(r.S[k])), lost = Object.keys(store).filter((k) => !(k in r.ls));
+    ok('all ' + Object.keys(was).length + ' settings of 3.0 kept', !diff.length, diff.map((k) => [k, was[k], r.S[k]])); ok('3.0 storage keys kept', !lost.length, lost); ok('3.0 scores kept', r.st === 777);
+    const same = await p.evaluate((w) => { const bad = []; for (const [id, k] of [['sFov', 'fov'], ['sTouch', 'touch'], ['sGyroScale', 'gyroScale'], ['sMouse', 'mouse'], ['sVol', 'vol'], ['sViewZoom', 'viewZoom'], ['sUiScale', 'uiScale']]) if (Math.abs(+document.getElementById(id).value - w[k]) > +document.getElementById(id).step) bad.push(id); return bad; }, was);
+    ok('menu shows the kept values', !same.length, same);
+  },
+  async engine() { // the native bridge reports an error: the game must come back on the web engine by itself
+    const c = await b.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true }), p = await c.newPage(); let loads = 0; p.on('load', () => loads++);
+    await p.addInitScript(() => { window.AimyardNative = { glStart: () => true, glReset() {}, glSubmit: () => '!test failure', takeGyro: () => '0,0', refreshRate: () => 120, recalibrate() {}, hasGyro: () => true, netPoll: () => '', lanStart() {}, lanList: () => '[]', netStop() {}, localIp: () => '' }; });
+    await p.goto(url); await p.waitForFunction(() => window.__aimyard && __aimyard.S.engine === 'web', null, { timeout: 20000 }); await p.waitForTimeout(800);
+    const r = await p.evaluate(() => ({ e: __aimyard.S.engine, why: __aimyard.S.engineError, native: document.documentElement.classList.contains('native') })); ok('engine error falls back to web', r.e === 'web' && !r.native && /test failure/.test(r.why || ''), { ...r, loads });
+  },
   async toggles() {
     const p = await open();
     await p.evaluate(() => { const A = __aimyard; A.S.map = 'range'; A.S.skill = 1; A.S.botFire = false; A.S.gfxPreset = 'potato'; A.startGame(); A.freezeBot(true); });

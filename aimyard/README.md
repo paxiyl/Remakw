@@ -1,14 +1,17 @@
-# Aimyard 3.0 source
+# Aimyard 3.5 source
 
-Original arena aim game (three.js). Runs in any browser and as an Android app (WebView with native gyro aiming).
+Original arena aim game (three.js). Runs in any browser and as an Android app (native OpenGL ES engine, WebView for the menus, native gyro aiming).
 
 ## Folders
 - `web/` the whole game. `game.js` is the core; `maps.js`, `graphics.js`, `crosshair.js`, `viewmodel.js`,
   `progression.js`, `perf.js`, `rooftops*`, `botai.js` (opponent), `botnav.js` (automatic navigation grid),
   `training.js` + `scenarios.js` (drills, ranks, playlists, custom drills) are modules (see `web/CONTRACT.md`).
+  `character.js` is the opponent model and its animation. `nativegl.js` is the page half of the native engine,
+  `bench.js` the speed test. `coach.js` (analysis) + `coachui.js` (recording, report) are the AI aim coach.
   Multiplayer: `net.js` (client, menu, HUD), `room.js` (match logic: HP, frags, respawns, pickups, clock),
   `peerjs.min.js` (WebRTC library, MIT, see `PEERJS-LICENSE.txt`).
-- `android/` the APK wrapper: `MainActivity.java` (WebView, gyro bridge), `NetHost.java`
+- `android/` the APK wrapper: `MainActivity.java` (WebView, gyro bridge), `GlView.java` (window and GPU thread),
+  `GlEngine.java` (replays the drawing commands), `NetHost.java`
   (phone hosting relay + Wi-Fi match discovery). `build.sh` builds the APK without Gradle
   (needs Android SDK build-tools 35 and platform 35).
 - `server/server.mjs` optional local-network server for PCs (plain Node, no dependencies).
@@ -26,15 +29,34 @@ updates signed with the same key. An app signed with another key cannot replace 
 and uninstalling deletes its settings. To install a test build next to the real app:
     APP_ID=com.aimyard.game3 APP_LABEL="Aimyard 3" ./build.sh
 
+## Native engine
+In the app three.js still builds the scene, but it talks to `nativegl.js`, a stand-in for WebGL2 that writes every call
+into a compact command stream. Once per frame the stream crosses the bridge and `GlEngine.java` runs it on its own thread
+with OpenGL ES 3. The browser's compositor is out of the way: frames are rendered as fast as the phone can, the newest one
+is shown at every display refresh, and at most two are in flight. If the engine reports an error or the app dies twice
+while starting, the game goes back to the web renderer by itself (GRAPHICS > Engine switches by hand).
+GRAPHICS > SPEED TEST measures the real frame rate on the device.
+
+## AI aim coach
+Records the aim path (125 samples a second) around every click and while the beam is held, reduces each shot to about
+25 numbers and keeps the last 1200 shots in `aimyard.aim`. Direct statistics find habits (overshoot, weak directions,
+reaction, tracking delay ...); three small neural networks trained on the device from the player's own shots predict
+hit or miss and answer the "what if" and timing questions. Their quality is measured on shots they were not trained on
+and shown in the report. Nothing leaves the device. It is not a language model.
+
 ## Settings and saves
 Everything lives in localStorage (`aimyard.settings`, `aimyard.stats`, `aimyard.progress`, `aimyard.chPresets`,
-`aimyard.customDrills`). Old saves load as they are; the first start of 3.0 also keeps an untouched copy of the
+`aimyard.customDrills`, `aimyard.coach`; raw shots in `aimyard.aim` are not part of backups). Old saves load as they are; the first start of 3.0 also keeps an untouched copy of the
 2.x settings in `aimyard.settings.v2`. SETTINGS > Backup turns all of it into one `AYCFG1-` code and back.
 
 ## Tools
-Both need Playwright with Chromium and the `web/` folder being served:
+These need Playwright with Chromium and the `web/` folder being served:
     node tools/check.mjs 8080            (functional checks: saves, toggles, matches, drills, every map)
     node tools/calibrate.mjs 8080 5      (simulated players on every drill; prints the rank thresholds)
+    OLD=8081 node tools/check.mjs 8080 "" upgrade3   (settings of a 3.0 `web/` folder served on 8081 survive the update)
+    node tools/coachgame.mjs 8080        (a scripted player with known habits plays; the coach has to find them)
+    node tools/coachtest.mjs             (the analysis alone, no browser: 15 simulated players with one fault each)
+    tools/enginetest/                    (runs GlEngine.java on a PC driver and compares the pictures with the browser)
 The rank thresholds come from simulated players, not from real ones. Adjust `TIERS` in `web/scenarios.js`
 once there are real scores to compare with.
 

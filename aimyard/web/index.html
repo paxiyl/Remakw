@@ -6,6 +6,7 @@
 <title>Aimyard</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="coach.css">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -89,8 +90,9 @@
     <div class="top"><h1>AIMYARD</h1>
     <div class="row tabs">
       <button data-tab="tPlay" class="tab sel">PLAY</button>
-      <button data-tab="tNet" class="tab">MULTIPLAYER</button>
+      <button data-tab="tNet" class="tab">ONLINE</button>
       <button data-tab="tTrain" class="tab">TRAINING</button>
+      <button data-tab="tCoach" class="tab">AI COACH</button>
       <button data-tab="tSet" class="tab">SETTINGS</button>
       <button data-tab="tCross" class="tab">CROSSHAIR</button>
       <button data-tab="tGun" class="tab">GUN</button>
@@ -125,6 +127,8 @@
     </section>
 
     <section id="tNet" class="tabpage hidden"></section>
+
+    <section id="tCoach" class="tabpage hidden"></section>
 
     <section id="tTrain" class="tabpage hidden">
     </section>

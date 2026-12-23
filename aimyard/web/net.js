@@ -48,6 +48,7 @@ const adapter = {
     }
     return best;
   },
+  foes: () => [...remotes.values()].filter((e) => e.alive && e.has),
   spawned() { spT = nowMs(); send({ t: 'sp' }); },
   hit(o, d, tmax) {
     let best = tmax; lastHit = null;
@@ -678,7 +679,7 @@ function renderUI() {
       : 'Connecting…';
     if (room) {
       if (onlineCode) {
-        html += '<span class="netCode">MATCH CODE <b>' + onlineCode + '</b></span>Anyone, anywhere: type this code in MULTIPLAYER, or open the invite link in a browser.' +
+        html += '<span class="netCode">MATCH CODE <b>' + onlineCode + '</b></span>Anyone, anywhere: type this code in the ONLINE tab, or open the invite link in a browser.' +
           '<span class="netLink"><input type="text" id="netInvite" readonly value="' + esc(inviteLink()) + '"><button id="netCopy">COPY</button></span>';
       } else if (!uiStatus) html += '<br><span class="netHint">Getting an online match code …</span>';
       if (hostIp) html += '<span class="netHint">Same Wi-Fi: the match is listed on phones (local code ' + esc(encodeCode(hostIp, NET_PORT)) + ').</span>';

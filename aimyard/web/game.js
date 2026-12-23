@@ -12,6 +12,7 @@ import * as ModRoof from './rooftops.js';
 import * as ModPerf from './perf.js';
 import * as ModNet from './net.js';
 import * as ModBench from './bench.js';
+import * as ModCoach from './coachui.js';
 import { createBotAI, STYLES } from './botai.js';
 import { createTraining } from './training.js';
 import { makeModel, createAnimator } from './character.js';
@@ -19,7 +20,7 @@ import { createNativeGL } from './nativegl.js';
 
 // ------------------------------------------------------------------ settings
 // An imported backup is written on the next start, before any module reads or saves.
-const BACKUP_KEYS = ['aimyard.settings', 'aimyard.stats', 'aimyard.progress', 'aimyard.chPresets', 'aimyard.customDrills'];
+const BACKUP_KEYS = ['aimyard.settings', 'aimyard.stats', 'aimyard.progress', 'aimyard.chPresets', 'aimyard.customDrills', 'aimyard.coach'];
 try {
   const pend = localStorage.getItem('aimyard.import');
   if (pend) { localStorage.removeItem('aimyard.import'); const o = JSON.parse(pend); for (const k of BACKUP_KEYS) if (typeof o[k] === 'string') localStorage.setItem(k, o[k]); }
@@ -1308,7 +1309,7 @@ function weaponStep(dt) {
     addTrail(_m.clone(), end, FX.railColor, true);
     if (NET) NET.railShot(_m, end);
     sfx.rail();
-    emit('shot', { weapon: 'rail' });
+    emit('shot', { weapon: 'rail' }); emit('aimShot', { rail: true, hit: tb < tw, run: run ? run.id : null });
     if (tb < tw) {
       player.railHits++;
       if (run) run.hits++;
@@ -1592,7 +1593,7 @@ const STATS = JSON.parse(localStorage.getItem('aimyard.stats') || '{}');
 const saveStats = () => localStorage.setItem('aimyard.stats', JSON.stringify(STATS));
 const training = createTraining({
   THREE, S, scene, player, bot, ai, STATS, saveStats, C: { EYE, PH, MAXHP }, emit, sfx, blip,
-  setRun: (r) => { run = r; }, rayWorld, botHit, showDamage, wallSparks, hitSparks,
+  setRun: (r) => { run = r; }, coachTip: (r) => (ctx.coachTip ? ctx.coachTip(r) : ''), rayWorld, botHit, showDamage, wallSparks, hitSparks,
   popSparks: (p) => killSparks(p, 16, 4.5), hitMark: () => { hitmarkT = 0.08; },
   botFlinch: (head) => { if (bot.model) { bot.model.flinch = 1; bot.model.flinchHead = head; } },
   // is a sphere inside a wall?
@@ -2177,7 +2178,7 @@ const ctx = {
   botModel: () => bot.model,
   // online play (net.js). setNet(adapter) enters online mode, setNet(null) leaves it.
   setNet: (n) => { NET = n; }, getNet: () => NET,
-  startGame, openMenu, displayHz, renderCount: () => renderCount, waitMs: () => waitMs, setBench: (v) => { bench = !!v; freezeBot = bench; },
+  startGame, openMenu, displayHz, training, botK, isFiring: () => firing, beamInRun: () => !!run && runBeam() && run.phase === 'go', rayWorld, renderCount: () => renderCount, waitMs: () => waitMs, setBench: (v) => { bench = !!v; freezeBot = bench; }, isBench: () => bench,
   getNet: () => NET,
   net: {
     makeBotModel, updateBotModel, makeHitbox, rayCylinder, rayWorld, canSee, emitSparks, addTrail, showDamage, feed,
@@ -2201,7 +2202,7 @@ const ctx = {
   stats: STATS, scenarios: SCENARIOS,
 };
 window.__aimyardCtx = ctx;
-for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench]]) {
+for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench], ['coach', ModCoach]]) {
   try { if (mod.init) mod.init(ctx); } catch (e) { console.error('module ' + name + ' failed to init', e); }
 }
 if (!MAPS[S.map] || (MAP_INFO[S.map] && MAP_INFO[S.map].hidden)) S.map = 'courtyard';

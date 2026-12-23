@@ -95,3 +95,13 @@ default settings.
 - `training.js`: runs drills, results, ranks, playlists and custom drills (`AYD1-` codes).
 - Effects must respect their switch: `hitCircle, hitX, wallFx, hitFx, killFx, dmgNums, beamVis, enemyBeamVis,
   railVis, enemyRailVis`. Use `wallSparks / hitSparks / killSparks` instead of `emitSparks`.
+
+## 3.5 modules
+- `nativegl.js`: the renderer may run on the native engine (`ctx.nativeGL` is set, `S.engine === 'native'`). Never read
+  back from the GPU per frame (`readPixels`, queries): reads have no answer there. New WebGL calls need an op in both
+  `nativegl.js` and `GlEngine.java`; unknown calls stop the engine with an error and the game returns to web.
+- The page is transparent in native mode (`html.native`): full-screen backgrounds hide the game.
+- `character.js`: `makeModel()` and `createAnimator()`. `model.muzzle(out)` is where shots start.
+- `coach.js` is pure (runs in Node); `coachui.js` hooks `frame` and `aimShot { rail, hit, run }`. Its report must only
+  claim what was measured; new findings need a simulated player with that fault in `tools/coachtest.mjs`.
+- HUD writes go through `txt / sty / cls` in game.js: an unchanged value must not touch the page.

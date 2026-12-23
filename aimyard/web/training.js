@@ -23,7 +23,8 @@ export function createTraining(core) {
   let customs = [];
   try { const l = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]'); if (Array.isArray(l)) customs = l.filter((x) => x && typeof x.id === 'string' && /^c_[a-z0-9]+$/.test(x.id)).slice(0, MAX_CUSTOM).map((x) => Object.assign(cleanCustom(x), { id: x.id })); } catch (e) { customs = []; }
   const saveCustoms = () => localStorage.setItem(CUSTOM_KEY, JSON.stringify(customs));
-  const scen = (id) => { if (SCENARIOS[id]) return SCENARIOS[id]; const c = customs.find((x) => x.id === id); return c ? customToScenario(c) : null; };
+  let coachDrill = null; // made by the AI coach (coachui.js) from the player's own misses
+  const scen = (id) => { if (id === 'coach') return coachDrill; if (SCENARIOS[id]) return SCENARIOS[id]; const c = customs.find((x) => x.id === id); return c ? customToScenario(c) : null; };
 
   // ------------------------------------------------------------------ targets
   const targets = [];
@@ -108,10 +109,11 @@ export function createTraining(core) {
     },
   };
   function spawnTarget(sc, pos, color) {
+    let r0 = sc.radius; if (sc.pick && !pos) { const q = sc.pick(); if (q) { pos = q.pos; r0 = q.r; } }
     const m = new THREE.Mesh(geo, material(color || S.tgtColor));
-    m.scale.setScalar(sc.radius); m.position.copy(pos || randomPos(sc));
+    m.scale.setScalar(r0); m.position.copy(pos || randomPos(sc));
     scene.add(m);
-    const t = { m, sc, r: sc.radius, r0: sc.radius, born: run ? run.elapsed : 0, vx: 0, vy: 0, vz: 0, hp: sc.hp || 0 };
+    const t = { m, sc, r: r0, r0, born: run ? run.elapsed : 0, vx: 0, vy: 0, vz: 0, hp: sc.hp || 0 };
     if (sc.moving) t.vx = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2.2);
     const M = MOTION[sc.motion]; if (M) M.init(t, area(sc), sc.speed ? rnd(...sc.speed) : 0);
     targets.push(t);
@@ -185,7 +187,7 @@ export function createTraining(core) {
     if (sc.kind === 'skeet') { const x = core.botHit(o, d, bw); if (x < bw) { bt = x; best = bot; } } else { const x = rayTargets(o, d, bw); if (rayT) { bt = x; best = rayT; } }
     const end = _p.copy(o).addScaledVector(d, bt).clone();
     core.shotFx(end);
-    if (sc.kind !== 'reflex' && sc.kind !== 'gonogo') sampleClick(o, d, !!best);
+    if (sc.kind !== 'reflex' && sc.kind !== 'gonogo') { core.emit('aimShot', { rail: true, hit: !!best, run: run.id }); sampleClick(o, d, !!best); }
     if (!best) {
       run.streak = 0; core.wallSparks(end, 6, 2);
       if (sc.kind === 'reflex' && run.rPhase === 'go') run.misses++;
@@ -424,7 +426,7 @@ export function createTraining(core) {
     r.phase = 'done';
     core.emit('scenarioDone', { id, name: sc.name, score, isBest, acc, higherIsBetter: sc.higher, unit: sc.unit });
     if (queue) queue.res.push({ id, name: sc.name, score, sc });
-    showResults(r, score, isBest, prevBest, prevPace, stats, coach(r, acc));
+    showResults(r, score, isBest, prevBest, prevPace, stats, (core.coachTip && core.coachTip(r)) || coach(r, acc));
   }
 
   // ------------------------------------------------------------------ results screen
@@ -608,5 +610,5 @@ export function createTraining(core) {
   }
 
   return { start, update, shot, beamTick, rayTargets, end, retry, finish, renderList, clearTargets, targets, matchResults, playList, rankPos, rating, importDrill, encode, finalScore,
-    hideResults: () => showResultsPanel(false), scen, SCENARIOS, inQueue: () => !!queue, customs: () => customs };
+    hideResults: () => showResultsPanel(false), scen, setCoachDrill: (d) => { coachDrill = d; }, SCENARIOS, inQueue: () => !!queue, customs: () => customs };
 }

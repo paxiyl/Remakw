@@ -1,0 +1,34 @@
+/* AI aim coach (coachui.js) */
+.cTop h3 { margin: 4px 0 6px; font: italic 900 20px system-ui, sans-serif; letter-spacing: .04em; color: #46e6f0; }
+.cHead { margin: 0; font-size: 16px; line-height: 1.45; max-width: 62em; }
+.cHead b { color: #fff; }
+.cNote { margin: 7px 0 10px; font-size: 12px; line-height: 1.45; color: #a9b6c2; max-width: 72em; }
+.cNeed { display: grid; gap: 8px; margin: 12px 0; max-width: 520px; }
+.cGo { flex-wrap: nowrap; } .cGo button { min-width: 0; } .cGo small { display: block; font: 600 11.5px system-ui, sans-serif; letter-spacing: 0; opacity: .8; margin-top: 3px; text-transform: none; white-space: normal; }
+.cUndo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; padding: 8px 12px; border-left: 3px solid #46e6f0; background: rgba(70,230,240,.08); font-size: 13px; }
+.cCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; margin: 10px 0; }
+.cCard { display: flex; flex-direction: column; background: #0a0f14; border: 1px solid rgba(255,255,255,.12); padding: 10px 12px; }
+.cCard.lead { border-top: 2px solid #46e6f0; }
+.cCard h4 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+.cCard h4 span { font: italic 900 15px system-ui, sans-serif; color: #46e6f0; }
+.cCard p { margin: 0 0 6px; font-size: 12.5px; line-height: 1.45; color: #c3ced8; }
+.cCard .fix { color: #fff; }
+.cFoot { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+.cFoot small { font-size: 11px; color: #a9b6c2; } .cFoot div { display: flex; flex-wrap: wrap; gap: 6px; }
+.cFoot button, .cUndo button { padding: 7px 10px; font-size: 12px; } .cFoot .go { background: #46e6f0; color: #071216; border: 0; font-weight: 900; }
+.cSkills { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 6px 22px; }
+.cSkills > div { display: grid; grid-template-columns: minmax(0, 1fr) 96px 28px 62px 34px; gap: 8px; align-items: center; min-height: 34px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.cSkills span { font-size: 13px; } .cSkills small { display: block; font-size: 11px; color: #a9b6c2; }
+.cSkills .mtr { display: block; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; } .cSkills .mtr b { display: block; height: 100%; background: #1fa7b5; border-radius: 3px; }
+.cSkills em { font-style: normal; font-weight: 800; font-size: 14px; text-align: right; } .cSkills u { text-decoration: none; font-size: 11px; color: #c3ced8; } .cSpark { width: 62px; height: 22px; grid-column: 4; } .cSkills u { grid-column: 5; }
+.cGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.cBox { background: #0a0f14; border: 1px solid rgba(255,255,255,.1); padding: 9px 12px; min-width: 0; }
+.cBox h4 { margin: 0 0 2px; font-size: 13.5px; } .cBox > small { display: block; font-size: 11.5px; color: #a9b6c2; margin-bottom: 6px; }
+.cBox svg { display: block; width: 100%; max-height: 230px; } .cBox svg text { fill: #a9b6c2; font: 10px system-ui, sans-serif; }
+.cLeg { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: 11.5px; color: #a9b6c2; } .cLeg span { display: inline-flex; align-items: center; gap: 5px; }
+.cLeg u { display: inline-block; width: 9px; height: 9px; border-radius: 2px; text-decoration: none; } .cLeg u.x { color: #e07a1f; font: 900 15px/9px system-ui, sans-serif; }
+.cBar { display: grid; grid-template-columns: 82px 1fr 58px; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; } .cBar i { height: 10px; background: rgba(255,255,255,.07); } .cBar b { display: block; height: 100%; border-radius: 0 4px 4px 0; } .cBar em { font-style: normal; text-align: right; white-space: nowrap; }
+.cRow { display: grid; grid-template-columns: 50px 1fr; gap: 8px; align-items: center; font-size: 12px; margin: 8px 0; } .cRow i { display: flex; gap: 2px; font-style: normal; } .cRow b { height: 24px; font: 700 11px/24px system-ui, sans-serif; text-align: center; color: #fff; overflow: hidden; } .cRow b:last-child { border-radius: 0 4px 4px 0; }
+.cWi { display: grid; grid-template-columns: minmax(0, 1.25fr) 1fr 52px; gap: 8px; align-items: center; font-size: 12px; margin: 7px 0; } .cWi i { position: relative; height: 12px; } .cWi i::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.35); } .cWi b { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .cWi em { font-style: normal; text-align: right; white-space: nowrap; }
+.cTab { width: 100%; border-collapse: collapse; font-size: 12px; } .cTab th { font-weight: 600; color: #a9b6c2; font-size: 11px; } .cTab td, .cTab th { padding: 6px 4px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.07); } .cTab td:first-child { text-align: left; }
+@media (max-width: 560px) { .cSkills > div { grid-template-columns: minmax(0, 1fr) 70px 26px 0 30px; } .cSpark { display: none; } .cSkills { grid-template-columns: 1fr; } }
