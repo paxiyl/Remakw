@@ -250,7 +250,7 @@ export function init(ctx) {
     for (const [k, v] of [['clip', opt.clip], ['vsp', opt.sp], ['vfps', S.vidFps], ['vres', S.vidRes], ['vwide', S.vidWide ? 1 : 0]]) vid.querySelectorAll(`[data-${k}]`).forEach((b) => b.classList.toggle('sel', +b.dataset[k] === +v));
     vid.querySelectorAll('[data-flag]').forEach((b) => b.classList.toggle('sel', !!S[b.dataset.flag]));
     vq('vdClip').textContent = `From ${mmss(from)} to ${mmss(end)}. ` + (opt.clip ? 'Pause the replay where the clip should end, then open this again to pick another part.' : P.dur / opt.sp > MAXV ? 'A video can be 3 minutes long: this is the last part.' : '');
-    vq('vdNote').textContent = `${z.w} × ${z.h}, ${mmss(secs)}, about ${Math.max(1, Math.round(secs * (plan.rate + 16e4) / 8 / 1e6))} MB. ` + V.where();
+    const took = V.takes(plan); vq('vdNote').textContent = `${z.w} × ${z.h}, ${mmss(secs)}, about ${Math.max(1, Math.round(secs * (plan.rate + 16e4) / 8 / 1e6))} MB. ` + (took ? `Takes about ${mmss(Math.max(1, took))}. ` : '') + (V.where()) + (plan.h > 720 && plan.fps > 60 ? ' 720p or 60 fps is about twice as fast to make.' : '');
     const why = V.unable(); vq('vdGo').disabled = !!why; if (why) vq('vdNote').textContent = why;
   }
   vid.addEventListener('click', (e) => {
@@ -266,7 +266,7 @@ export function init(ctx) {
     const o = plan, at = P.t, fpsW = P.fps; view('vdRun'); vq('vdPc').textContent = '0%'; vq('vdTxt').textContent = 'Preparing...';
     P.playing = false; P.video = V; rp.quiet = true; const t0 = performance.now(), fill = vid.querySelector('.vdBar i'); let r;
     try {
-      r = await V.run(P, o, { seek, advance }, (k, txt) => { const pc = Math.round(k * 100) + '%'; vq('vdPc').textContent = pc; fill.style.width = pc; const s = (performance.now() - t0) / 1000; vq('vdTxt').textContent = txt || (k > 0.03 ? 'About ' + mmss(s / k * (1 - k)) + ' left. Keep the game open.' : 'Drawing every picture of the video...'); });
+      r = await V.run(P, o, { seek, advance }, (k, txt) => { const pc = Math.round(k * 100) + '%'; vq('vdPc').textContent = pc; fill.style.width = pc; const s = (performance.now() - t0) / 1000; vq('vdTxt').textContent = txt || (k > 0.02 ? 'About ' + mmss(s / k * (1 - k)) + ' left. Keep the game open.' : 'Drawing every picture of the video...'); });
     } catch (e) { console.error(e); r = { error: String(e && e.message || e) }; }
     P.video = null; P.fps = fpsW; seek(at);
     if (r.cancelled) { view('vdSet'); syncVideo(); ctx.ui.toast('Video cancelled, nothing was saved.'); } else if (r.error) { // never a quiet end: say it, and give something to send

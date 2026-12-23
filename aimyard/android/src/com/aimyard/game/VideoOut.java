@@ -94,7 +94,8 @@ final class VideoOut {
         f.setInteger(MediaFormat.KEY_FRAME_RATE, said);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         if (way == 0) {
-            f.setInteger(MediaFormat.KEY_PRIORITY, 1); // not real time
+            f.setInteger(MediaFormat.KEY_PRIORITY, 1); // not real time, but as fast as it can: without a wanted speed the chip may take it easy
+            f.setInteger(MediaFormat.KEY_OPERATING_RATE, 1000);
             f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
             f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
             f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
@@ -179,14 +180,14 @@ final class VideoOut {
             ArrayList<Piece> snd = new ArrayList<>(); MediaFormat sf = null;
             if (audioRate > 0 && !cancelled && pcm.length() > 0) {
                 // a video without sound is better than none
-                try { sf = encodeSound(snd); } catch (Exception e) { if (cancelled) throw e; noSound = String.valueOf(e.getMessage()); log("sound: " + e); snd.clear(); }
+                for (int n = 0; n < 2 && sf == null && !cancelled; n++) try { sf = encodeSound(snd); noSound = null; } catch (Exception e) { if (cancelled) throw e; noSound = String.valueOf(e.getMessage()); log("sound: " + e); snd.clear(); }
                 if (sf == null) snd.clear();
             }
             log("sound " + snd.size() + " pieces");
             soundDone = true; // the pictures start now, so that nobody waits for the encoder while it is not being emptied
             MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
             int vt = -1, at = -1, si = 0;
-            long got = 0, lastFrame = 0, lastOut = SystemClock.uptimeMillis();
+            long got = 0, lastFrame = 0, lastOut = SystemClock.uptimeMillis(), began = lastOut;
             while (!cancelled) {
                 int i = video.dequeueOutputBuffer(bi, 100000);
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -212,7 +213,7 @@ final class VideoOut {
                     video.releaseOutputBuffer(i, false);
                     if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                         for (; at >= 0 && si < snd.size(); si++) put(at, snd.get(si));
-                        ok = got > 0; log(got + " of " + frame + " pictures");
+                        ok = got > 0; log(got + " of " + frame + " pictures in " + (SystemClock.uptimeMillis() - began) + " ms");
                         if (got < frame) missing = " (the encoder dropped " + (frame - got) + " of " + frame + " pictures)";
                         break;
                     }

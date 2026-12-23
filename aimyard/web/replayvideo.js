@@ -38,7 +38,7 @@ function createHud(ctx, W, H) {
   // x, y: top left corner in video pixels
   const place = (it, x, y, a = 1, sx = 1, sy = sx) => { const m = it.m; m.visible = a > 0.004; m.material.opacity = a; m.scale.set(it.w * sx, it.h * sy, 1); m.position.set(Math.round(x) + it.w * sx / 2, H - Math.round(y) - it.h * sy / 2, 0); };
   const font = (px, w = 700, it = '') => `${it} ${w} ${px}px ${FONT}`;
-  const mc = document.createElement('canvas').getContext('2d'), width = (f, t) => { mc.font = f; return mc.measureText(t).width; };
+  const mc = document.createElement('canvas').getContext('2d'), widths = new Map(), width = (f, t) => { const q = f + t; let w = widths.get(q); if (w === undefined) { mc.font = f; w = mc.measureText(t).width; if (widths.size > 2000) widths.clear(); widths.set(q, w); } return w; };
   // one line made of parts [{ t, f (font), c (colour), gap, up }], with the soft dark edge of the game's HUD
   function line(id, parts, h, blur, x, y, align = 0, alpha = 1) {
     let w = 0; for (const p of parts) { p.x = w; w += width(p.f, p.t) + (p.gap || 0); } const pad = blur * 2;
@@ -194,14 +194,23 @@ export function createVideo(ctx) {
   }
 
   // Encoders differ, and some only notice after the first pictures that they cannot do it. So there is a plan B, C and D.
-  const good = new Map(); // what worked, for the next video
+  // What worked, for the next video, and how fast it was. Only plain settings are kept over a restart: a smaller size may have been bad luck.
+  const good = new Map(), KEPT = 'aimyard-video'; let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEPT)) || {}; } catch (e) { /* first time */ }
+  const wayOf = (k) => (good.has(k) ? good.get(k) : (kept.plain || []).includes(k) ? 1 : 0);
+  function learn(q, pics, secs) {
+    good.set(q.k, q.i); const l = (kept.plain || []).filter((x) => x !== q.k); if (q.i === 1) l.push(q.k); kept.plain = l;
+    if (pics > 60) kept.pace = { ...kept.pace, [q.h]: pics * q.w * q.h / secs }; // pixels a second
+    try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch (e) { /* only an estimate */ }
+  }
   function ways(o) {
     const k = [o.w, o.h, o.fps].join(), l = [{ way: 0 }, { way: 1 }]; if (!app) return [{ ...o, way: 0 }];
     if (o.h > 720) { const w = Math.round(o.w * 720 / o.h / 16) * 16; l.push({ way: 1, w, h: 720 }, { way: 2, w, h: 720 }); } else l.push({ way: 2 });
-    return l.map((x, i) => { const q = { ...o, ...x, i, k }; q.rate = V.rate(q.w, q.h, q.fps); return q; }).slice(good.get(k) || 0);
+    return l.map((x, i) => { const q = { ...o, ...x, i, k }; q.rate = V.rate(q.w, q.h, q.fps); return q; }).slice(wayOf(k));
   }
 
   const V = {
+    // seconds this video will take, or 0: never measured
+    takes(o) { if (!app) return (o.to - o.from) / o.speed; const p = kept.pace || {}, v = p[o.h] || p[1080] || p[720]; return v ? (o.to - o.from) / o.speed * o.fps * o.w * o.h / v : 0; },
     report: () => (app && N.vidLog ? N.vidLog() : ''),
     rate: (w, h, fps) => Math.round(w * h * (fps <= 30 ? 5.2 : fps <= 60 ? 7.6 : fps <= 90 ? 9.6 : 11.4)), // bits per second
     where: () => (app ? 'It lands in your gallery (Movies / Aimyard).' : 'The browser downloads it. It records in real time here; the Android app makes exact 120 fps files.'),
@@ -217,7 +226,8 @@ export function createVideo(ctx) {
       for (const q of list) {
         if (stop) return { cancelled: true };
         const at = { i: 0 };
-        try { const r = await once(P, q, play, progress, sound, total, name, at); if (r.cancelled) return r; good.set(q.k, q.i); if (app && q.h !== o.h) r.text += `\nYour phone's video encoder refused ${o.w} \u00d7 ${o.h} at ${o.fps} fps, so this one is ${q.w} \u00d7 ${q.h}.`; return r; } catch (e) {
+        const t0 = performance.now();
+        try { const r = await once(P, q, play, progress, sound, total, name, at); if (r.cancelled) return r; const secs = (performance.now() - t0) / 1000; if (app) { learn(q, total, secs); r.text += `\nMade in ${secs < 60 ? secs.toFixed(secs < 10 ? 1 : 0) + ' s' : Math.floor(secs / 60) + ' min ' + Math.round(secs % 60) + ' s'} (${Math.round(total / secs)} pictures a second).`; } if (app && q.h !== o.h) r.text += `\nYour phone's video encoder refused ${o.w} \u00d7 ${o.h} at ${o.fps} fps, so this one is ${q.w} \u00d7 ${q.h}.`; return r; } catch (e) {
           console.error(e); const m = String(e && e.message || e); if (!why.includes(m)) why.push(m);
           if (!app || ctx.nativeGL.error() || /storage|native engine/.test(m) || at.i > total * 0.5 && at.i > 600) break; // broke late: that is not about the encoder's settings
           if (q !== list[list.length - 1]) { progress(0, 'The video encoder of this phone refused. Trying another way...'); await sleep(400); }
