@@ -1,4 +1,4 @@
-// Replay checks: node tools/replaytest.mjs PORT [OUTDIR] [jobs: truth drill roll cost video fallback]
+// Replay checks: node tools/replaytest.mjs PORT [OUTDIR] [jobs: truth drill roll cost video fallback slow]
 //   PLAYWRIGHT=/path/to/playwright/index.js, a web server on web/ at PORT
 import { createRequire } from 'module'; import fs from 'fs';
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
@@ -119,6 +119,17 @@ jobs.video = async () => {
 };
 
 // phones whose encoder gives up after the first pictures: other ways are tried, and a failure is never silent
+jobs.slow = async () => { // an encoder that needs 0.12 s for a picture must not take minutes: the next way is used, or the fastest of them
+  for (const [slow, want] of [[1, '1080/0 1080/1'], [9, '1080/0 1080/1 720/1 720/2 720/1']]) {
+    const p = await page(true, ([slow]) => { const N = window.AimyardNative, L = window.tries = [], sub = N.glSubmit; let cur = null, wait = 0; const pause = (ms) => { const t = performance.now(); while (performance.now() - t < ms) ; wait += ms; };
+      Object.assign(N, { vidStart: (j) => { cur = JSON.parse(j); cur.n = 0; wait = 0; L.push(cur); return ''; }, vidAudio() {}, vidState: () => (cur.end ? 'done x.mp4' : 'run'), vidStats: () => cur.n + ',' + wait + ',5', vidEnd() { cur.end = true; }, vidCancel() { cur.gone = true; }, vidOpen() {}, displayFps() {}, vidLog: () => 'PHONE LOG',
+        glSubmit: (...a) => { if (cur && !cur.end && !cur.gone) { cur.n++; if (L.length <= slow) pause(cur.h === 720 && cur.way === 1 ? 80 : 120); } return sub(...a); } }); }, [slow]);
+    await p.evaluate(async () => { const A = __aimyard, R = A.getCtx().replay; window.__aimyardGfx.applyPreset('performance'); A.S.map = 'courtyard'; A.startGame(); await play(2.5); A.openMenu(); R.watch(R.all()[0]); R.pause(); R.openVideo(); const q = (s) => document.querySelector('#rpVideo ' + s).click(); q('[data-vfps="120"]'); q('[data-vres="1080"]'); q('#vdGo'); });
+    await p.waitForSelector('#vdDone:not(.hidden)', { timeout: 80000 }).catch(() => {});
+    const r = await p.evaluate(() => ({ t: tries.map((x) => x.h + '/' + x.way).join(' '), msg: document.getElementById('vdMsg').textContent, rep: document.getElementById('vdRep').textContent, kept: JSON.parse(localStorage.getItem('aimyard-video') || '{}'), n: tries[tries.length - 1].n, want: (() => { const o = __aimyard.getCtx().replay.plan(); return Math.floor((o.to - o.from) * 120); })() }));
+    ok('slow encoder, ' + (slow === 9 ? 'every way' : 'first way'), r.t === want && r.n === r.want && /waiting for encoder 1[12]\d/.test(r.rep) && Object.values(r.kept.way)[0] > 0, r.t + ' | ' + r.msg.split('\n').slice(2).join(' ')); if (slow === 1) console.log(r.rep.replace(/^/gm, '       ')); await p.context().close();
+  }
+};
 jobs.fallback = async () => {
   const phone = ([bad]) => { // a phone whose first `bad` tries break: 9 = all of them, the first one already at the start
     const N = window.AimyardNative, L = window.tries = []; let cur = null, wait = 0; const sub = N.glSubmit; window.early = 0;

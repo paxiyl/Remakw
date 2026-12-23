@@ -237,7 +237,7 @@ export function init(ctx) {
     ${chips('vres', [[720, '720p'], [1080, '1080p']], 'SIZE')}${chips('vwide', [[0, 'My screen'], [1, '16:9']], 'SHAPE')}<span class="rpSet"><small>INCLUDE</small><button data-flag="vidHud">HUD</button><button data-flag="vidSound">Sound</button></span>
     <p class="note" id="vdNote"></p></div>
     <div id="vdRun" class="hidden"><div id="vdPc">0%</div><div class="vdBar"><i></i></div><p class="note" id="vdTxt"></p><button id="vdStop" class="wide">CANCEL</button></div>
-    <div id="vdDone" class="hidden"><p id="vdMsg"></p><div class="row"><button id="vdOpen" class="go">PLAY VIDEO</button><button id="vdShare">SHARE</button><button id="vdOk">BACK TO REPLAY</button></div></div>
+    <div id="vdDone" class="hidden"><p id="vdMsg"></p><div class="row"><button id="vdOpen" class="go">PLAY VIDEO</button><button id="vdShare">SHARE</button><button id="vdOk">BACK TO REPLAY</button><button id="vdCopy2">COPY REPORT</button></div></div>
     <div id="vdFail" class="hidden"><h3>THE VIDEO WAS NOT SAVED</h3><p id="vdWhy"></p><p class="note">Your replay is still here. This report says what the phone did. Copy it to get the problem fixed:</p><pre id="vdRep"></pre><div class="row"><button id="vdCopy" class="go">COPY REPORT</button><button id="vdAgain">TRY OTHER SETTINGS</button></div></div></div></div>`);
   document.body.appendChild(vid);
   const vq = (id) => vid.querySelector('#' + id), opt = { clip: 30, sp: 1 }, MAXV = 180; let plan = null;
@@ -260,7 +260,7 @@ export function init(ctx) {
   });
   vq('vdClose').onclick = () => { if (!P || !P.video) vid.classList.add('hidden'); }; vq('vdOk').onclick = () => vid.classList.add('hidden');
   vq('vdStop').onclick = () => { V.cancel(); vq('vdTxt').textContent = 'Stopping...'; };
-  vq('vdAgain').onclick = () => { view('vdSet'); syncVideo(); }; vq('vdCopy').onclick = () => ctx.ui.copyText(vq('vdRep').textContent, 'Report copied');
+  vq('vdAgain').onclick = () => { view('vdSet'); syncVideo(); }; vq('vdCopy2').onclick = vq('vdCopy').onclick = () => ctx.ui.copyText(vq('vdRep').textContent, 'Report copied');
   vq('vdOpen').onclick = () => V.open(); vq('vdShare').onclick = () => V.share();
   vq('vdGo').onclick = async () => {
     const o = plan, at = P.t, fpsW = P.fps; view('vdRun'); vq('vdPc').textContent = '0%'; vq('vdTxt').textContent = 'Preparing...';
@@ -269,8 +269,9 @@ export function init(ctx) {
       r = await V.run(P, o, { seek, advance }, (k, txt) => { const pc = Math.round(k * 100) + '%'; vq('vdPc').textContent = pc; fill.style.width = pc; const s = (performance.now() - t0) / 1000; vq('vdTxt').textContent = txt || (k > 0.02 ? 'About ' + mmss(s / k * (1 - k)) + ' left. Keep the game open.' : 'Drawing every picture of the video...'); });
     } catch (e) { console.error(e); r = { error: String(e && e.message || e) }; }
     P.video = null; P.fps = fpsW; seek(at);
+    vq('vdRep').textContent = `Aimyard ${o.w}x${o.h} ${o.fps} fps ${mmss((o.to - o.from) / o.speed)}: ${r.error || 'saved'}\n${V.report()}`.trim();
     if (r.cancelled) { view('vdSet'); syncVideo(); ctx.ui.toast('Video cancelled, nothing was saved.'); } else if (r.error) { // never a quiet end: say it, and give something to send
-      view('vdFail'); vq('vdWhy').textContent = r.error; vq('vdRep').textContent = `Aimyard ${o.w}x${o.h} ${o.fps} fps ${mmss((o.to - o.from) / o.speed)}: ${r.error}\n${V.report()}`.trim(); vid.scrollTop = 0;
+      view('vdFail'); vq('vdWhy').textContent = r.error; vid.scrollTop = 0;
     } else { view('vdDone'); vq('vdMsg').textContent = r.text; vq('vdOpen').classList.toggle('hidden', !r.canOpen); vq('vdShare').classList.toggle('hidden', !r.canOpen); }
     rp.loop();
   };

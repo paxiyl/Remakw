@@ -17,7 +17,7 @@ export function videoSize(res, wide) {
 const FONT = '"Roboto Condensed", "Arial Narrow", Roboto, system-ui, sans-serif';
 
 // ------------------------------------------------------------------ the HUD of the video
-function createHud(ctx, W, H) {
+export function createHud(ctx, W, H) {
   const { THREE, S, camera } = ctx, k = H / innerHeight, ui = Math.max(0.8, Math.min(1.6, +S.uiScale || 1)) * k; // css pixels -> video pixels
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, W, H, 0, -1, 1), quad = new THREE.PlaneGeometry(1, 1), items = new Map(); let order = 0;
   const wrap = (m) => { m.frustumCulled = false; m.matrixAutoUpdate = true; m.renderOrder = order++; scene.add(m); return m; };
@@ -25,11 +25,11 @@ function createHud(ctx, W, H) {
   // a picture made with 2D drawing, only redrawn when `key` changes
   function pic(id, key, w, h, paint) {
     let it = items.get(id);
-    if (!it) { it = { key: null, m: wrap(new THREE.Mesh(quad, mat({}))), c: document.createElement('canvas') }; it.m.visible = false; items.set(id, it); }
+    if (!it) { it = { key: null, m: wrap(new THREE.Mesh(quad, mat({}))), c: document.createElement('canvas') }; it.c.inMemory = true; it.m.visible = false; items.set(id, it); }
     it.used = true;
     if (it.key !== key) {
       it.key = key; const c = it.c; it.w = c.width = Math.max(2, Math.ceil(w)); it.h = c.height = Math.max(2, Math.ceil(h));
-      const g = c.getContext('2d'); paint(g, it.w, it.h);
+      const g = c.getContext('2d', { willReadFrequently: true }); paint(g, it.w, it.h);
       if (it.m.material.map) it.m.material.map.dispose();
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; it.m.material.map = t; it.m.material.needsUpdate = true;
     }
@@ -51,25 +51,45 @@ function createHud(ctx, W, H) {
   const solid = (id, color, op) => { let it = items.get(id); if (!it) { it = { m: wrap(new THREE.Mesh(quad, mat({ color, opacity: op }))), w: 1, h: 1 }; items.set(id, it); } it.used = true; return it; };
   const rect = (id, color, op, x, y, w, h) => { const it = solid(id, color, op), m = it.m; m.visible = w > 0.5; m.material.opacity = op; m.scale.set(w, h, 1); m.position.set(x + w / 2, H - y - h / 2, 0); };
 
-  // ---- crosshair: the game's own SVG, rasterised when it looks different
-  const CSS = '<style>.rrRing{display:none}.rrOn .rrRing{display:inline}.rr-tint.rrOn .colf{fill:var(--chrr)}.rr-tint.rrOn .cols{stroke:var(--chrr)}.chflash.chflash .colf{fill:var(--chf)}.chflash.chflash .cols{stroke:var(--chf)}</style>';
-  const cross = new Map(); let crossNow = null;
-  async function prepare() { // before the picture is drawn: SVG pictures load asynchronously
-    const svg = document.querySelector('#crosshair svg'); if (!svg) { crossNow = null; return; }
-    const html = svg.outerHTML; let e = cross.get(html);
-    if (!e) {
-      const w = +svg.getAttribute('width') * k, img = new Image(), src = html.replace(/ width="[^"]*"/, ` width="${w}"`).replace(/ height="[^"]*"/, ` height="${w}"`).replace(/(<svg[^>]*>)/, '$1' + CSS);
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src);
-      try { await img.decode(); } catch (x) { crossNow = null; return; }
-      e = { img, w, key: 'x' + cross.size }; if (cross.size > 300) cross.clear(); cross.set(html, e);
+  // ---- crosshair: the game's own SVG, drawn by hand. As an <img> every new spread had to wait for the browser to decode it.
+  function drawSvg(g, el, st, W) { // st: inherited { fill, stroke, line, crisp }; W: size of the layer for groups that are not opaque
+    const at = (n) => el.getAttribute(n), cl = el.classList, css = st.css; if (cl.contains('rrRing') && !css.rr) return;
+    st = { ...st }; const paint = (n, k) => { const v = at(n); if (v !== null) st[k] = v; }; paint('fill', 'fill'); paint('stroke', 'stroke'); paint('stroke-width', 'line'); paint('shape-rendering', 'crisp');
+    if (css.flash) { if (cl.contains('colf')) st.fill = css.flash; if (cl.contains('cols')) st.stroke = css.flash; } else if (css.tint) { if (cl.contains('colf')) st.fill = css.tint; if (cl.contains('cols')) st.stroke = css.tint; }
+    g.save(); const t = /(\w+)\(([^)]*)\)/.exec(at('transform') || ''); if (t) { const v = t[2].split(/[\s,]+/).map(Number); if (t[1] === 'translate') g.translate(v[0], v[1] || 0); else if (t[1] === 'rotate') g.rotate(v[0] * Math.PI / 180); }
+    const op = at('opacity') === null ? 1 : +at('opacity');
+    if (el.tagName === 'g' || el.tagName === 'svg') {
+      let q = g; if (op < 1) { const c = document.createElement('canvas'); c.width = c.height = W; q = c.getContext('2d', { willReadFrequently: true }); q.setTransform(g.getTransform()); }
+      for (const k of el.children) drawSvg(q, k, st, W);
+      if (q !== g) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = op; g.drawImage(q.canvas, 0, 0); }
+    } else {
+      const n = (k) => +at(k) || 0; g.globalAlpha = op; g.fillStyle = st.fill; g.strokeStyle = st.stroke; g.lineWidth = +st.line || 1;
+      if (el.tagName === 'rect') {
+        const m = g.getTransform(); let x = n('x'), y = n('y'), w = n('width'), h = n('height');
+        if (st.crisp === 'crispEdges' && !m.b && !m.c) { const a = Math.round(x * m.a + m.e), b = Math.round(y * m.d + m.f), c = Math.round((x + w) * m.a + m.e), d = Math.round((y + h) * m.d + m.f); g.setTransform(1, 0, 0, 1, 0, 0); x = a; y = b; w = Math.max(1, c - a); h = Math.max(1, d - b); }
+        g.fillRect(x, y, w, h);
+      } else {
+        const path = el.tagName === 'circle' ? new Path2D() : new Path2D(at('d')); if (el.tagName === 'circle') path.arc(n('cx'), n('cy'), n('r'), 0, 7);
+        if (st.fill !== 'none') g.fill(path); if (st.stroke && st.stroke !== 'none') { const a = at('stroke-opacity'); g.globalAlpha = op * (a === null ? 1 : +a); g.stroke(path); }
+      }
     }
-    crossNow = e;
+    g.restore();
+  }
+  let svgEl = null, crossKey = '', crossW = 0;
+  function crossRead() {
+    svgEl = document.querySelector('#crosshair svg'); if (!svgEl) return false;
+    crossKey = svgEl.outerHTML; crossW = +svgEl.getAttribute('width') * k; return true;
+  }
+  function crossPaint(g, w) {
+    const vb = svgEl.getAttribute('viewBox').split(' ').map(Number), cl = svgEl.classList, f = w / vb[2], v = (n) => svgEl.style.getPropertyValue(n).trim(), on = cl.contains('rrOn');
+    g.setTransform(f, 0, 0, f, -vb[0] * f, -vb[1] * f);
+    drawSvg(g, svgEl, { fill: '#000', stroke: 'none', line: 1, crisp: '', css: { rr: on, flash: cl.contains('chflash') ? v('--chf') : '', tint: on && cl.contains('rr-tint') ? v('--chrr') : '' } }, w);
   }
 
   // ---- things that live for a moment, in replay time
   let T = 0, dmg = [], feed = [], hitT = -9; const v = new THREE.Vector3();
   const api = {
-    prepare,
+    crossTest: (g, w) => { crossRead(); crossPaint(g, w); },
     time(t) { T = t; },
     clear() { dmg = []; feed = []; hitT = -9; },
     feed(s) { feed.unshift({ s, t: T }); if (feed.length > 6) feed.pop(); },
@@ -89,7 +109,7 @@ function createHud(ctx, W, H) {
       if (red > 0.01) place(vig('low', 'rgba(200,10,10,0)', 'rgba(200,10,10,.55)', 0.55), 0, 0, red, W / 256, H / 128);
       if (dead) place(vig('dead', 'rgba(60,0,0,.15)', 'rgba(40,0,0,.55)', 0), 0, 0, 1, W / 256, H / 128);
       // crosshair and hit markers
-      if (!dead && crossNow) place(pic('cross', crossNow.key, crossNow.w, crossNow.w, (g, w, h) => g.drawImage(crossNow.img, 0, 0, w, h)), cx - crossNow.w / 2, cy - crossNow.w / 2);
+      if (!dead && crossRead()) place(pic('cross', crossKey, crossW, crossW, crossPaint), cx - crossW / 2, cy - crossW / 2);
       if (d[C.HITMARK] > 0) hitT = T; const hk = dead ? 0 : T - hitT < 0.02 ? 1 : Math.max(0, 1 - (T - hitT) / 0.12);
       if (hk > 0 && S.hitCircle !== false) { const w = 26 * k, it = pic('hc', 1, w + 4, w + 4, (g, a) => { g.lineWidth = 2 * k; g.strokeStyle = white; g.beginPath(); g.arc(a / 2, a / 2, w / 2 - k, 0, 7); g.stroke(); }), s = 0.6 + 0.4 * hk; place(it, cx - it.w * s / 2, cy - it.h * s / 2, 0.9 * hk, s); }
       if (hk > 0 && S.hitX) { const w = 30 * k, it = pic('hx', 1, w, w, (g, a) => { g.lineWidth = 1.8 * k; g.strokeStyle = white; g.translate(a / 2, a / 2); g.beginPath(); for (let i = 0; i < 4; i++) { const q = Math.PI / 4 + i * Math.PI / 2; g.moveTo(Math.cos(q) * 7.5 * k, Math.sin(q) * 7.5 * k); g.lineTo(Math.cos(q) * 15 * k, Math.sin(q) * 15 * k); } g.stroke(); }); place(it, cx - w / 2, cy - w / 2, 0.95 * hk); }
@@ -129,7 +149,7 @@ function createHud(ctx, W, H) {
       for (const it of items.values()) if (!it.used) it.m.visible = false;
     },
     render() { const r = ctx.renderer, a = r.autoClear; r.autoClear = false; r.render(scene, cam); r.autoClear = a; },
-    dispose() { for (const it of items.values()) { if (it.m.material.map) it.m.material.map.dispose(); it.m.material.dispose(); } quad.dispose(); cross.clear(); },
+    dispose() { for (const it of items.values()) { if (it.m.material.map) it.m.material.map.dispose(); it.m.material.dispose(); } quad.dispose(); },
   };
   return api;
 }
@@ -194,11 +214,13 @@ export function createVideo(ctx) {
   }
 
   // Encoders differ, and some only notice after the first pictures that they cannot do it. So there is a plan B, C and D.
-  // What worked, for the next video, and how fast it was. Only plain settings are kept over a restart: a smaller size may have been bad luck.
+  // What worked, for the next video, and how fast it was. A smaller size is only kept over a restart when speed was the reason: a refusal may have been bad luck.
   const good = new Map(), KEPT = 'aimyard-video'; let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEPT)) || {}; } catch (e) { /* first time */ }
-  const wayOf = (k) => (good.has(k) ? good.get(k) : (kept.plain || []).includes(k) ? 1 : 0);
-  function learn(q, pics, secs) {
-    good.set(q.k, q.i); const l = (kept.plain || []).filter((x) => x !== q.k); if (q.i === 1) l.push(q.k); kept.plain = l;
+  const wayOf = (k) => (good.has(k) ? good.get(k) : (kept.way || {})[k] || 0);
+  const SLOW = 20; let timing = '', pace = 0; // pictures a second below which another way is tried
+  const nativeStats = () => (N.vidStats ? N.vidStats().split(',').map(Number) : [0, 0, 0]);
+  function learn(q, pics, secs, slow) {
+    good.set(q.k, q.i); kept.way = { ...kept.way }; if (q.i === 1 || slow) kept.way[q.k] = q.i; else if (!q.i) delete kept.way[q.k];
     if (pics > 60) kept.pace = { ...kept.pace, [q.h]: pics * q.w * q.h / secs }; // pixels a second
     try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch (e) { /* only an estimate */ }
   }
@@ -211,7 +233,7 @@ export function createVideo(ctx) {
   const V = {
     // seconds this video will take, or 0: never measured
     takes(o) { if (!app) return (o.to - o.from) / o.speed; const p = kept.pace || {}, v = p[o.h] || p[1080] || p[720]; return v ? (o.to - o.from) / o.speed * o.fps * o.w * o.h / v : 0; },
-    report: () => (app && N.vidLog ? N.vidLog() : ''),
+    report: () => timing + (app && N.vidLog ? '\n' + N.vidLog() : ''), pace: () => pace,
     rate: (w, h, fps) => Math.round(w * h * (fps <= 30 ? 5.2 : fps <= 60 ? 7.6 : fps <= 90 ? 9.6 : 11.4)), // bits per second
     where: () => (app ? 'It lands in your gallery (Movies / Aimyard).' : 'The browser downloads it. It records in real time here; the Android app makes exact 120 fps files.'),
     unable: () => (app ? (nativeGL ? '' : 'Videos need the native engine: GRAPHICS > Engine > Native.' + (S.engineError ? ' It stopped with: ' + S.engineError : '')) : N ? 'This version of the app cannot make videos.' : typeof MediaRecorder === 'undefined' ? 'This browser cannot record videos.' : ''),
@@ -223,14 +245,21 @@ export function createVideo(ctx) {
       const total = Math.max(1, Math.floor((o.to - o.from) / o.speed * o.fps)), list = ways(o), why = [];
       progress(0, 'Preparing the sound...'); await sleep(30);
       let sound = null; if (o.sound) try { sound = await renderSound(ctx, P, o); } catch (e) { if (!app) throw e; console.error(e); }
-      for (const q of list) {
+      timing = ''; pace = 0; const slow = [], left = list.slice();
+      while (left.length || slow.length) {
         if (stop) return { cancelled: true };
-        const at = { i: 0 };
-        const t0 = performance.now();
-        try { const r = await once(P, q, play, progress, sound, total, name, at); if (r.cancelled) return r; const secs = (performance.now() - t0) / 1000; if (app) { learn(q, total, secs); r.text += `\nMade in ${secs < 60 ? secs.toFixed(secs < 10 ? 1 : 0) + ' s' : Math.floor(secs / 60) + ' min ' + Math.round(secs % 60) + ' s'} (${Math.round(total / secs)} pictures a second).`; } if (app && q.h !== o.h) r.text += `\nYour phone's video encoder refused ${o.w} \u00d7 ${o.h} at ${o.fps} fps, so this one is ${q.w} \u00d7 ${q.h}.`; return r; } catch (e) {
+        // every way was too slow or refused: then the fastest of the slow ones has to do
+        const last = !left.length, q = last ? slow.sort((a, b) => b.pace - a.pace).shift() : left.shift(), at = { i: 0, limit: app && !last }, t0 = performance.now();
+        try {
+          const r = await once(P, q, play, progress, sound, total, name, at); if (r.cancelled) return r;
+          const secs = (performance.now() - t0) / 1000; pace = total / secs;
+          if (app) { learn(q, total, secs, slow.length > 0); r.text += `\nMade in ${secs < 60 ? secs.toFixed(secs < 10 ? 1 : 0) + ' s' : Math.floor(secs / 60) + ' min ' + Math.round(secs % 60) + ' s'} (${Math.round(pace)} pictures a second).`; if (q.h !== o.h) r.text += `\nYour phone's video encoder ${slow.length ? 'was too slow for' : 'refused'} ${o.w} \u00d7 ${o.h} at ${o.fps} fps, so this one is ${q.w} \u00d7 ${q.h}.`; }
+          return r;
+        } catch (e) {
+          if (e.slow) { slow.push({ ...q, pace: e.slow }); progress(0, 'This way is slow on your phone. Trying a faster one...'); await sleep(200); continue; }
           console.error(e); const m = String(e && e.message || e); if (!why.includes(m)) why.push(m);
           if (!app || ctx.nativeGL.error() || /storage|native engine/.test(m) || at.i > total * 0.5 && at.i > 600) break; // broke late: that is not about the encoder's settings
-          if (q !== list[list.length - 1]) { progress(0, 'The video encoder of this phone refused. Trying another way...'); await sleep(400); }
+          if (left.length || slow.length) { progress(0, 'The video encoder of this phone refused. Trying another way...'); await sleep(400); }
         }
       }
       throw new Error(why.join(' / '));
@@ -240,15 +269,22 @@ export function createVideo(ctx) {
       const sink = app ? phone(o, name) : browser(o, name); let open = false;
       try {
         rp.setSize({ w: o.w, h: o.h }); hud = createHud(ctx, o.w, o.h); hud.time(o.from); play.seek(o.from);
-        await sink.begin(sound); open = true; let t = performance.now(), told = 0;
+        await sink.begin(sound); open = true; let t = performance.now(), told = 0; const t1 = t, ms = { scene: 0, hud: 0, draw: 0, rest: 0 }; let w0 = t;
+        const lap = (k) => { const x = performance.now(); ms[k] += x - w0; w0 = x; };
+        const note = (n) => { const [, wait, work] = app ? nativeStats() : [0, 0, 0], one = (v) => (v / n).toFixed(1); return `way ${o.way} ${o.w}x${o.h}: ${n} pictures, ${(n / (performance.now() - t1) * 1000).toFixed(1)} a second. ms each: scene ${one(ms.scene)}, hud ${one(ms.hud)}, draw and hand over ${one(ms.draw)}, rest ${one(ms.rest)}; GPU thread ${one(work)}, waiting for encoder ${one(wait)}\n`; };
+        const tell = (n) => { timing += note(n); };
         for (let i = 0; i < total; i++) {
           pos.i = i; if (stop) { sink.abort(); open = false; return { cancelled: true }; }
-          const at = o.from + i / o.fps * o.speed; hud.time(at); const dt = play.advance(at, false);
-          if (o.hud) { await hud.prepare(); hud.draw(P.rd.state, P.meta); }
-          if (!rp.draw(dt, o.hud ? hud.render : null)) fail('the engine stopped');
+          const at = o.from + i / o.fps * o.speed; hud.time(at); const dt = play.advance(at, false); lap('scene');
+          if (o.hud) hud.draw(P.rd.state, P.meta); lap('hud');
+          if (!rp.draw(dt, o.hud ? hud.render : null)) fail('the engine stopped'); lap('draw');
           const w = sink.frame(); if (w) await w;
-          const now = performance.now(); if (now - t > 12) { if (now - told > 200) { told = now; progress(i / total); } await breathe(); t = performance.now(); }
+          if (pos.limit && i > 3 && i < total * 0.6 && performance.now() - t1 > 5000) { // most of the time goes to the encoder and the GPU (drivers wait in either), and it is slow
+            pos.limit = false; const el = performance.now() - t1, p = i / el * 1000, [, wait, work] = nativeStats(); if (p < SLOW && wait + work > el * 0.5) { tell(i); const e = new Error('slow'); e.slow = p; throw e; }
+          }
+          const now = performance.now(); if (now - t > 12) { if (now - told > 200) { told = now; progress(i / total); } await breathe(); t = performance.now(); } lap('rest');
         }
+        tell(total);
         progress(1, 'Finishing the file...'); const r = await sink.end(); open = false; return r;
       } catch (e) { if (open) try { sink.abort(); } catch (x) { /* already gone */ } throw e; } finally { if (hud) hud.dispose(); hud = null; rp.setSize(null); }
   }

@@ -89,6 +89,7 @@ export function createNativeGL(bridge, canvas) {
     const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
     let img;
     if (typeof ImageData !== 'undefined' && src instanceof ImageData) img = src;
+    else if (src.inMemory) img = src.getContext('2d').getImageData(0, 0, w, h); // a 2D canvas that is not on the graphics chip
     else {
       c2 = c2 || document.createElement('canvas'); c2.width = w; c2.height = h;
       const g = c2.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, w, h); g.drawImage(src, 0, 0); img = g.getImageData(0, 0, w, h);

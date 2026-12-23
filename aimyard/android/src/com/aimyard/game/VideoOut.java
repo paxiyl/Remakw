@@ -77,7 +77,13 @@ final class VideoOut {
 
     Surface surface() { return input; }
     /** Around the hand-over of a picture: it may wait for the encoder, but not forever. */
-    void swapping(boolean on) { swapSince = on ? SystemClock.uptimeMillis() : 0; }
+    void swapping(boolean on) { long t = System.nanoTime(); if (on) swapStart = t; else swapNs += t - swapStart; swapSince = on ? SystemClock.uptimeMillis() : 0; }
+    private long swapStart = 0;
+    private volatile long swapNs = 0;
+    /** Time the GPU thread worked, waiting for the encoder included. */
+    volatile long workNs = 0;
+    /** Pictures drawn, ms spent waiting for the encoder, ms spent drawing them. */
+    String stats() { return frame + "," + swapNs / 1000000 + "," + Math.max(0, workNs - swapNs) / 1000000; }
     /** Time of the next picture, in nanoseconds. */
     long nextTime() { return frame++ * 1000000000L / fps; }
     String state() { return error != null ? "!" + error : done ? "done " + name + ".mp4" + missing + (noSound == null ? "" : " (without sound: " + noSound + ")") : soundDone ? "run" : "sound"; }

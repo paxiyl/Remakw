@@ -253,7 +253,9 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
                 if (b == null) continue;
                 String s = b.s; int n = b.n; b.s = null;
                 free.add(b); // the game may prepare the next frame while this one is drawn
+                VideoOut made = video; long t0 = made == null ? 0 : System.nanoTime();
                 execute(s, n);
+                if (made != null) made.workNs += System.nanoTime() - t0;
                 if (error != null) break;
             }
         } catch (InterruptedException e) { /* stop() */

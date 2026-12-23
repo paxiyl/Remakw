@@ -338,6 +338,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface
         public String vidState() { VideoOut x = video; return x == null ? "!no video" : x.state(); }
 
+        /** "pictures,ms waiting for the encoder,ms drawing". */
+        @JavascriptInterface
+        public String vidStats() { VideoOut x = video; return x == null ? "0,0,0" : x.stats(); }
+
         @JavascriptInterface
         public void vidEnd() { GlView v = gl; VideoOut x = video; if (x == null) return; if (v != null) v.setVideo(null); x.end(); }
 
