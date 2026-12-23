@@ -8,6 +8,7 @@ import android.opengl.EGLDisplay;
 import android.opengl.EGLExt;
 import android.opengl.EGLSurface;
 import android.opengl.GLES30;
+import android.os.SystemClock;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -103,8 +104,8 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
     /** From the bridge thread, between two pictures: v = draw into this video, null = back to the screen. Waits until it is so. */
     String setVideo(VideoOut v) {
         videoError = null; wantVideo = v;
-        long end = System.currentTimeMillis() + 15000;
-        synchronized (lock) { while (video != v && videoError == null && error == null && !quit && System.currentTimeMillis() < end) try { lock.wait(20); } catch (InterruptedException e) { break; } }
+        long end = SystemClock.uptimeMillis() + 15000;
+        synchronized (lock) { while (video != v && videoError == null && error == null && !quit && SystemClock.uptimeMillis() < end) try { lock.wait(20); } catch (InterruptedException e) { break; } }
         if (video == v) return "";
         wantVideo = null; return error != null ? error : videoError != null ? videoError : "the GPU thread is busy";
     }
@@ -167,8 +168,8 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
         synchronized (lock) {
             surface = null; surfaceChanged = true;
             // the GPU thread must let go of the window before this returns
-            long end = System.currentTimeMillis() + 1000;
-            while (surfaceChanged && !quit && System.currentTimeMillis() < end) try { lock.wait(50); } catch (InterruptedException e) { break; }
+            long end = SystemClock.uptimeMillis() + 1000;
+            while (surfaceChanged && !quit && SystemClock.uptimeMillis() < end) try { lock.wait(50); } catch (InterruptedException e) { break; }
         }
     }
 

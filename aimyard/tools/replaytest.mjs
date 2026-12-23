@@ -12,7 +12,8 @@ async function page(native) {
   await p.goto('http://localhost:' + port); await p.waitForFunction(() => window.__aimyard); await p.waitForTimeout(300);
   await p.evaluate(() => { // the frame loop is driven by hand: same input, same result
     window.aim = () => { const A = __aimyard, P = A.player, B = A.bot, dx = B.pos.x - P.pos.x, dz = B.pos.z - P.pos.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(B.pos.y + 0.9 - P.pos.y - 1.55, Math.hypot(dx, dz)); };
-    window.play = async (secs, each) => { const A = __aimyard, t0 = performance.now(); let n = 0; A.setFiring(true); while (performance.now() - t0 < secs * 1000) { const k = Math.floor((performance.now() - t0) / 700); aim(); if (A.bot.hp > 40) A.bot.hp = 40; A.setWeapon(k % 3 === 2 ? 'rail' : 'beam'); A.setMove(1, k % 2 ? 1 : -1); if (each) each(n++); await new Promise((f) => setTimeout(f, 8)); } A.setFiring(false); A.setMove(0, 0); };
+    window.play = async (secs, each) => { const A = __aimyard, t0 = performance.now(); let n = 0, at = 0; A.setFiring(true); while (performance.now() - t0 < secs * 1000) { const k = Math.floor((performance.now() - t0) / 700); if (!A.player.kills && k > 3 && k % 3 === 1 && A.bot.alive && k !== at) { at = k; A.player.pos.copy(A.bot.pos); A.player.prev.copy(A.player.pos); } // no kill yet: walk right up to it
+      aim(); if (A.bot.hp > 40) A.bot.hp = 40; A.setWeapon(k % 3 === 2 ? 'rail' : 'beam'); A.setMove(1, k % 2 ? 1 : -1); if (each) each(n++); await new Promise((f) => setTimeout(f, 8)); } A.setFiring(false); A.setMove(0, 0); };
   });
   return p;
 }
@@ -27,13 +28,14 @@ jobs.truth = async () => {
     await play(9); const before = { hp: A.player.hp, kills: A.player.kills, deaths: A.player.deaths, pos: V(A.player.pos), bot: V(A.bot.pos), ls: ['aimyard.progress', 'aimyard.stats', 'aimyard.coach'].map((k) => localStorage.getItem(k)) };
     A.openMenu(); await new Promise((f) => setTimeout(f, 300)); before.ls = ['aimyard.progress', 'aimyard.stats', 'aimyard.coach'].map((k) => localStorage.getItem(k));
     const rec = R.all()[0], secs0 = rec.secs, frames0 = log.length; R.watch(rec); R.pause();
-    // a sample is taken every 8.3 ms: the replay must equal the match at that moment or at most one sample away
-    let ep = 0, ea = 0, eb = 0, wrong = 0, n = 0; const wrap = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // a sample is taken every 8.3 ms: the replay must equal a picture that was on the screen within one sample of that moment,
+    // so the first frame outside of that window still counts (it was on the screen when the window began)
+    const dbg = []; let ep = 0, ea = 0, eb = 0, wrong = 0, n = 0; const wrap = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     for (let i = 100; i < log.length - 100; i += Math.max(3, Math.floor(log.length / 900))) {
       const L = log[i]; R.seek(L.t); n++; let p = 9, b = 9, w = 1, y0 = 9, y1 = -9, x0 = 9, x1 = -9; const sg = (q) => Math.atan2(Math.sin(q), Math.cos(q));
-      for (let j = i, dir = -1; ; j += dir) { const N = log[j]; if (!N || Math.abs(N.t - L.t) > 0.0125) { if (dir > 0) break; dir = 1; j = i; continue; }
+      for (let j = i, dir = -1; ; j += dir) { const N = log[j], O = log[j - dir]; if (!N || j !== i && Math.abs(O.t - L.t) > 1 / 120) { if (dir > 0) break; dir = 1; j = i; continue; }
         p = Math.min(p, d(N.c, V(c.camera.position))); const yy = sg(N.yaw - c.camera.rotation.y), xx = N.pi - c.camera.rotation.x; y0 = Math.min(y0, yy); y1 = Math.max(y1, yy); x0 = Math.min(x0, xx); x1 = Math.max(x1, xx); b = Math.min(b, N.vis === A.bot.model.g.visible ? N.vis ? d(N.b, V(A.bot.rpos)) : 0 : 9); if (N.k === A.player.kills && N.w === A.player.weapon && N.alive === A.bot.alive) w = 0; }
-      ep = Math.max(ep, p); ea = Math.max(ea, y0, -y1, x0, -x1); // the test turns in jumps: the angle must lie between the ones before and after
+      if ((p > 0.06 || b > 0.12 || w) && dbg.length < 5) dbg.push('at ' + L.t.toFixed(4) + ' p ' + p.toFixed(3) + ' b ' + b.toFixed(3) + ' w ' + w + ' shown ' + [A.bot.model.g.visible, A.bot.alive, A.player.kills, A.player.weapon, ...V(A.bot.rpos).map((x) => x.toFixed(2))] + '\n' + log.slice(i - 3, i + 4).map((q) => '     ' + [q.t.toFixed(4), q.vis, q.alive, q.k, q.w, ...q.b.map((x) => x.toFixed(2)), ...q.c.map((x) => x.toFixed(2))].join(' ')).join('\n')); ep = Math.max(ep, p); ea = Math.max(ea, y0, -y1, x0, -x1); // the test turns in jumps: the angle must lie between the ones before and after
        eb = Math.max(eb, b); wrong += w;
     }
     // straight playback, sound and effects on
@@ -41,8 +43,9 @@ jobs.truth = async () => {
     R.back(); await new Promise((f) => setTimeout(f, 200));
     const after = { hp: A.player.hp, kills: A.player.kills, deaths: A.player.deaths, pos: V(A.player.pos), bot: V(A.bot.pos), ls: ['aimyard.progress', 'aimyard.stats', 'aimyard.coach'].map((k) => localStorage.getItem(k)) };
     A.startGame(); const st = c.getState(), k2 = kills; await play(1.5); const grown = R.all()[0].secs; A.openMenu();
-    return { ep, ea, eb, wrong, n, secs: secs0, frames: frames0, kills, marks: rec.marks.length, run, slow, same: JSON.stringify(before) === JSON.stringify(after), before, after, st, grown, first: log[frames0 - 1].t };
+    return { dbg, ep, ea, eb, wrong, n, secs: secs0, frames: frames0, kills, marks: rec.marks.length, run, slow, same: JSON.stringify(before) === JSON.stringify(after), before, after, st, grown, first: log[frames0 - 1].t };
   });
+  if (r.dbg.length) console.log(r.dbg.join('\n'));
   ok('camera position, worst of ' + r.n + ' moments, ' + Math.round(r.frames / r.first) + ' fps', r.ep < 0.06, (r.ep * 1000).toFixed(1) + ' mm'); ok('camera angle', r.ea < 0.02, (r.ea * 57.3).toFixed(2) + ' deg'); ok('opponent position', r.eb < 0.12, (r.eb * 1000).toFixed(1) + ' mm'); ok('kills and weapon', r.wrong === 0, r.wrong + ' wrong');
   ok('kills happened and are marked', r.kills > 0 && r.marks >= r.kills, r.kills + ' kills, ' + r.marks + ' marks'); ok('plays at normal speed and slow', Math.abs(r.run - 1.5) < 0.3 && Math.abs(r.slow - 0.3) < 0.12, r.run.toFixed(2) + ' s, ' + r.slow.toFixed(2) + ' s');
   ok('paused match, scores, XP and coach untouched', r.same, r.same ? '' : JSON.stringify([r.before, r.after]).slice(0, 600)); ok('match goes on in the same recording', r.st === 'play' && r.grown > r.secs + 1, r.secs.toFixed(1) + ' -> ' + r.grown.toFixed(1) + ' s');
@@ -58,16 +61,17 @@ jobs.drill = async () => {
     c.on('frame', (dt, now, st) => { if (st === 'play') log.push({ t: R.recorder.t, g: T.targets.map((t) => [t.m.position.x, t.m.position.y, t.r]), s: document.getElementById('runScore').textContent, tm: document.getElementById('runTime').textContent }); });
     for (let i = 0; i < 90 && c.getState() === 'play'; i++) { const t = T.targets[0]; if (t) { const q = t.m.position, P = A.player, dx = q.x - P.pos.x, dz = q.z - P.pos.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(q.y - P.pos.y - 1.55, Math.hypot(dx, dz)); } A.setFiring(i % 4 < 2); await wait(60); }
     A.setFiring(false); while (c.getState() === 'play') await wait(50); const score = document.getElementById('resScore').textContent, st1 = c.getState();
-    document.getElementById('resReplay').click(); await wait(200); const st2 = c.getState(), P = R.player(); R.pause(); let e = 0, wrong = 0, n = 0;
+    document.getElementById('resReplay').click(); await wait(200); const st2 = c.getState(), P = R.player(); R.pause(); let e = 0, wrong = 0, n = 0; const dbg = [];
     for (let i = 100; i < log.length - 100; i += Math.max(3, Math.floor(log.length / 900))) {
       const L = log[i]; R.seek(L.t); n++; let x = 9, w = 1; const s = c.scene.children.filter((o) => o.isMesh && o.visible && o.geometry === c.rp.geo).map((o) => [o.position.x, o.position.y, o.scale.x]), txt = document.getElementById('runScore').textContent;
-      for (let j = i, dir = -1; ; j += dir) { const N = log[j]; if (!N || Math.abs(N.t - L.t) > 0.0125) { if (dir > 0) break; dir = 1; j = i; continue; } if (N.g.length !== s.length) continue; if (N.s === txt) w = 0; x = Math.min(x, Math.max(0, ...s.map((q, k) => Math.hypot(q[0] - N.g[k][0], q[1] - N.g[k][1], q[2] - N.g[k][2])))); }
-      e = Math.max(e, x); wrong += w;
+      for (let j = i, dir = -1; ; j += dir) { const N = log[j], O = log[j - dir]; if (!N || j !== i && Math.abs(O.t - L.t) > 1 / 120) { if (dir > 0) break; dir = 1; j = i; continue; } if (N.g.length !== s.length) continue; if (N.s === txt) w = 0; x = Math.min(x, Math.max(0, ...s.map((q, k) => Math.hypot(q[0] - N.g[k][0], q[1] - N.g[k][1], q[2] - N.g[k][2])))); }
+      if (x > 0.05 && dbg.length < 4) dbg.push([L.t, log[i - 1].t, log[i + 1].t, JSON.stringify(s), JSON.stringify(L.g)].join(' ')); e = Math.max(e, x); wrong += w;
     }
     const rec = P.rec, saved = await R.save(rec); R.back(); await wait(100); const st3 = c.getState(), back = document.getElementById('resScore').textContent, vis = !document.getElementById('results').classList.contains('hidden');
     const info = await R.load(rec.id); let diff = 0; const a = rec.chunks[0], b = info.chunks[0]; for (let i = 0; i < a.n; i++) if (a.d[i] !== b.d[i] && !(Number.isNaN(a.d[i]) && Number.isNaN(b.d[i]))) diff++;
-    document.getElementById('resMenu').click(); await wait(100); return { score, st1, st2, st3, back, vis, e, wrong, n, saved, diff, same: info.end - info.first === rec.end - rec.first && info.strings.length === rec.strings.length, st4: c.getState() };
+    document.getElementById('resMenu').click(); await wait(100); return { dbg, score, st1, st2, st3, back, vis, e, wrong, n, saved, diff, same: info.end - info.first === rec.end - rec.first && info.strings.length === rec.strings.length, st4: c.getState() };
   });
+  if (r.dbg.length) console.log(r.dbg.join('\n'));
   ok('drill: targets', r.e < 0.05 && r.n > 20, r.n + ' moments, worst ' + (r.e * 1000).toFixed(1) + ' mm'); ok('drill: score and number of targets', r.wrong === 0, r.wrong + ' wrong'); ok('results -> replay -> results', r.st1 === 'results' && r.st2 === 'replay' && r.st3 === 'results' && r.vis && r.back === r.score, r.score); ok('saved file is identical', r.saved && r.diff === 0 && r.same); ok('menu afterwards', r.st4 === 'menu');
   // the list after a restart of the game
   await p.reload(); await p.waitForFunction(() => window.__aimyard); await p.waitForTimeout(300); await p.click('#rpOpen'); await p.waitForTimeout(400); await p.screenshot({ path: out + '/list.png' });

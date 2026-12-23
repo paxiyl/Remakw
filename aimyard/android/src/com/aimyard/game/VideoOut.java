@@ -57,7 +57,7 @@ final class VideoOut {
 
     VideoOut(Context c, int w, int h, int fps, int rate, int audioRate, String name) {
         app = c.getApplicationContext(); this.w = w; this.h = h; this.fps = fps; this.rate = rate; this.audioRate = audioRate; this.name = name;
-        pcm = new File(app.getCacheDir(), "replay-sound.pcm");
+        pcm = new File(app.getCacheDir(), "replay-sound-" + System.nanoTime() + ".pcm"); // one each: a cancelled video may still be closing
     }
 
     Surface surface() { return input; }

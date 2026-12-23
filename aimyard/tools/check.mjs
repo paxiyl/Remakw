@@ -71,6 +71,20 @@ const J = {
     const ids = await p.evaluate(() => ['sHitCircle:hitCircle', 'sHitX:hitX', 'sWallFx:wallFx', 'sHitFx:hitFx', 'sKillFx:killFx', 'sDmgNums:dmgNums', 'sRailVis:railVis', 'sEnemyRailVis:enemyRailVis', 'sBeamVis:beamVis', 'sEnemyBeamVis:enemyBeamVis'].filter((x) => { const [i, k] = x.split(':'), e = document.getElementById(i); if (!e) return true; const a = __aimyard.S[k]; e.click(); const c = __aimyard.S[k], s = JSON.parse(localStorage.getItem('aimyard.settings'))[k]; e.click(); return a === c || s !== c; }));
     ok('menu switches save', !ids.length, ids);
   },
+  async spawns() { // every pair of spawn points on every map: the opponent must come alive (no NaN, no statue)
+    const p = await open(), maps = await p.evaluate(() => Object.keys(__aimyard.getCtx().MAPS).filter((m) => m !== 'room' && m !== 'range')); let n = 0; const wrong = [];
+    for (const m of maps) {
+      const r = await p.evaluate((m) => {
+        const A = __aimyard, c = A.getCtx(), P = A.player, B = A.bot, out = []; let n = 0; A.S.map = m; A.S.botFire = false; A.openMenu(); A.startGame(); const sp = A.getSpawns();
+        for (const a of sp) for (const b of sp) { if (a === b) continue; n++;
+          A.spawnBot(); for (const [o, q] of [[P, a], [B, b]]) { o.pos.set(q[0], q[1] + 0.01, q[2]); o.prev.copy(o.pos); o.vel.set(0, 0, 0); } B.path = null; B.goal = null; let far = 0;
+          for (let i = 0; i < 12; i++) { A.simFull(15); far = Math.max(far, Math.hypot(B.pos.x - b[0], B.pos.z - b[2])); }
+          if (![B.yaw, B.aimPitch, B.pos.x, B.pos.y, B.pos.z, B.vel.x, B.vel.y, B.vel.z].every(Number.isFinite) || B.alive && far < 0.3) out.push([m, b.slice(0, 3).join(), a.slice(0, 3).join(), far.toFixed(2), B.yaw].join(' ')); }
+        A.openMenu(); return { n, out };
+      }, m); n += r.n; wrong.push(...r.out);
+    }
+    ok('opponent moves from every spawn point, ' + n + ' pairs on ' + maps.length + ' maps', !wrong.length, wrong.length ? [wrong.length, ...wrong.slice(0, 5)] : ''); await p.context().close();
+  },
   async match() {
     const p = await open();
     await p.evaluate(() => { const A = __aimyard; A.S.map = 'courtyard'; A.S.matchMode = 'f10'; A.startGame(); A.player.kills = 9; });

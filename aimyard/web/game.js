@@ -2401,7 +2401,7 @@ window.__aimyard = {
   scene, camera, THREE, getCtx: () => ctx, getWorld: () => worldGroup, getLights: () => ({ hemi, sun }), MAP_INFO, mapIds: () => Object.keys(MAPS), buildMap, getMapFogLive: () => scene.fog,
   setMove: (f, s) => { testMove.f = f; testMove.s = s; }, dash: () => { dashReq = true; },
   // run n physics ticks synchronously with the current inputs (for traversal tests)
-  updModel: updateBotModel, tick: () => loopEntry(), engine: () => nativeGL,
+  spawnBot, updModel: updateBotModel, tick: () => loopEntry(), engine: () => nativeGL,
   fx: () => ({ sparks: sparkIdx, trails: trails.length }), gridOf: () => ai.getGrid(),
   freezeBot: (v) => { freezeBot = !!v; },
   spin: (r) => { testSpin = +r || 0; },

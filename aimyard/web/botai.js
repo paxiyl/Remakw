@@ -202,7 +202,8 @@ export function createBotAI(core) {
     }
     let dx = G.X[bot.tgtN] - bot.pos.x, dz = G.Z[bot.tgtN] - bot.pos.z, d = Math.hypot(dx, dz);
     if (bot.pi >= p.length - 1 && d < 1.2) { dx = x - bot.pos.x; dz = z - bot.pos.z; d = Math.hypot(dx, dz); if (d < 0.3) { mv.mag = 0; return true; } }
-    mv.wx = dx / (d || 1); mv.wz = dz / (d || 1); mv.mag = 1;
+    if (d < 0.01) { dx = x - bot.pos.x; dz = z - bot.pos.z; d = Math.hypot(dx, dz); if (d < 0.01) { mv.mag = 0; return true; } } // exactly on the waypoint (some spawns are): head for the goal
+    mv.wx = dx / d; mv.wz = dz / d; mv.mag = 1;
     // facing a waist-high ledge while already moving into it
     if (bot.onGround && Math.hypot(bot.vel.x, bot.vel.z) < 2 && bot.pi < p.length && G.Y[bot.tgtN] > bot.pos.y + 0.6 && d < 2) mv.jump = true;
     return true;
@@ -254,7 +255,7 @@ export function createBotAI(core) {
       if (sees && mv.mag) {
         strafeRhythm(dt, K, 0.4);
         const w = 0.55 * bot.strafe, x = mv.wx - mv.wz * w, z = mv.wz + mv.wx * w, q = Math.hypot(x, z);
-        if (clear(x / q, z / q, 1.6)) { mv.wx = x / q; mv.wz = z / q; }
+        if (q > 0.01 && clear(x / q, z / q, 1.6)) { mv.wx = x / q; mv.wz = z / q; }
       }
     }
     // really wedged (should not happen on the grid): step away for a moment
@@ -479,6 +480,7 @@ export function createBotAI(core) {
   function think(dt) {
     const lv = level(), K = profile(lv);
     bot.level = lv;
+    if (!Number.isFinite(bot.vel.x + bot.vel.z + bot.aimYaw + bot.aimPitch)) { bot.vel.set(0, 0, 0); bot.aimYaw = bot.aimPitch = bot.yaw = 0; bot.path = null; } // never a frozen opponent
     look();
     const dx = player.pos.x - bot.pos.x, dz = player.pos.z - bot.pos.z, dist = Math.hypot(dx, dz);
     const run = core.getRun(), drill = run && run.sc.bot;
