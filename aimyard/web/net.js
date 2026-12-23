@@ -161,7 +161,7 @@ function killRemote(e, killer, hs) {
   }
   m.dead = 0; m.deathHead = !!hs; m.deathSide = side >= 0 ? -1 : 1;
   m.deathType = hs ? 0 : Math.abs(side) > 0.55 ? 2 : (Math.random() < 0.5 ? 0 : 1);
-  N.emitSparks(e.rpos.clone().setY(e.rpos.y + 1), 40, 7);
+  if (S.killFx !== false) N.emitSparks(e.rpos.clone().setY(e.rpos.y + 1), 40, 7);
 }
 
 // interpolation: draw everyone ~100 ms in the past, between two received states
@@ -213,7 +213,7 @@ function updateRemoteBeam(e) {
   e.beam.position.copy(_mz).lerp(end, 0.5);
   e.beam.scale.set(0.8 + Math.random() * 0.4, len, 0.8 + Math.random() * 0.4);
   e.beam.quaternion.setFromUnitVectors(_up, _a.copy(end).sub(_mz).normalize());
-  if (tw < R && tp >= tw && Math.random() < 0.4) N.emitSparks(end, 1, 2);
+  if (tw < R && tp >= tw && Math.random() < 0.4 && S.wallFx !== false) N.emitSparks(end, 1, 2);
 }
 
 // ------------------------------------------------------------------ messages from the host

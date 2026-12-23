@@ -12,8 +12,13 @@ mkdir -p $OUT/assets/web/rooftops/art
 cp ../web/rooftops/*.js $OUT/assets/web/rooftops/
 cp ../web/rooftops/art/*.js $OUT/assets/web/rooftops/art/
 
+# APP_ID / APP_LABEL build a second app that installs next to the normal one, e.g.
+#   APP_ID=com.aimyard.game3 APP_LABEL="Aimyard 3" ./build.sh
+APP_LABEL=${APP_LABEL:-Aimyard}
+sed "s/android:label=\"Aimyard\"/android:label=\"$APP_LABEL\"/" AndroidManifest.xml > $OUT/AndroidManifest.xml
+
 $BT/aapt2 compile --dir res -o $OUT/res/res.zip
-$BT/aapt2 link -o $OUT/base.apk -I $JAR --manifest AndroidManifest.xml \
+$BT/aapt2 link -o $OUT/base.apk -I $JAR --manifest $OUT/AndroidManifest.xml ${APP_ID:+--rename-manifest-package $APP_ID} \
   --java $OUT/gen -A $OUT/assets --min-sdk-version 24 --target-sdk-version 35 \
   $OUT/res/res.zip
 javac -source 8 -target 8 -nowarn -Xlint:-options -bootclasspath $JAR -d $OUT/classes \

@@ -84,3 +84,14 @@ viewport 915x412, `hasTouch: true, isMobile: true`. `window.__aimyard` and
 `window.__aimyardCtx` are test hooks (`__aimyard.startGame()`, `.openMenu()`,
 `.startScenario(id)`, `.S`). Zero page errors is required. Keep 60 fps on swiftshader at
 default settings.
+
+## 3.0 modules
+- `botai.js`: `createBotAI(core)` returns `{ think, spawn, record, onFrag, level, ... }`. The core calls `record()` and
+  `think(dt)` once per tick. Settings: `skill, botStyle, botJump, botRail (0 never, 1 fair, 2 free), botRailTell,
+  botRetreat, botDash, botAdapt`. Drill bots always play at skill 3 so that scores compare.
+- `botnav.js`: `buildGrid(boxes, spawns, pads, C)`, used on every map without a hand-made nav graph.
+- `scenarios.js`: data only. A new drill is one entry in `SCENARIOS` plus a line in `TIERS` (print it with
+  `tools/calibrate.mjs`). Never reuse or rename an id: personal bests are stored under it.
+- `training.js`: runs drills, results, ranks, playlists and custom drills (`AYD1-` codes).
+- Effects must respect their switch: `hitCircle, hitX, wallFx, hitFx, killFx, dmgNums, beamVis, enemyBeamVis,
+  railVis, enemyRailVis`. Use `wallSparks / hitSparks / killSparks` instead of `emitSparks`.

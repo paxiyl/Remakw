@@ -1,0 +1,6 @@
+android/build/
+*.apk
+*.idsig
+*.jks
+*.keystore
+server/aimyard-server.json

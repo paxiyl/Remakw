@@ -11,8 +11,16 @@ import * as ModProg from './progression.js';
 import * as ModRoof from './rooftops.js';
 import * as ModPerf from './perf.js';
 import * as ModNet from './net.js';
+import { createBotAI, STYLES } from './botai.js';
+import { createTraining } from './training.js';
 
 // ------------------------------------------------------------------ settings
+// An imported backup is written on the next start, before any module reads or saves.
+const BACKUP_KEYS = ['aimyard.settings', 'aimyard.stats', 'aimyard.progress', 'aimyard.chPresets', 'aimyard.customDrills'];
+try {
+  const pend = localStorage.getItem('aimyard.import');
+  if (pend) { localStorage.removeItem('aimyard.import'); const o = JSON.parse(pend); for (const k of BACKUP_KEYS) if (typeof o[k] === 'string') localStorage.setItem(k, o[k]); }
+} catch (e) { console.error('config import failed', e); }
 const DEFAULTS = {
   map: 'courtyard', gyro: true, gyroFire: false, gyroScale: 1.5, gyroInv: false,
   touch: 0.22, mouse: 1.0, fov: 92, hitbox: 'cyl', skill: 3, botFire: true, air: true, res: 1.0,
@@ -23,8 +31,26 @@ const DEFAULTS = {
   dashPower: 24, beamToggle: true, fireAim: false, botMoveSkill: 0,
   beamVis: true, enemyBeamVis: true, footsteps: true, dmgDir: true,
   chStyle: 'cross', chColor: '#7ff7ff', chSize: 9, chThick: 2, chGap: 0, chOutline: true,
+  // 3.0: size of everything on screen (never touches the FOV number or sensitivity)
+  viewZoom: 1.25, uiScale: 1.15, botScale: 1.1,
+  // 3.0: effects, each one can be switched off
+  hitCircle: true, hitX: false, wallFx: true, hitFx: true, dmgNums: true, railVis: true, enemyRailVis: true, killFx: true,
+  // 3.0: movement and camera
+  moveStyle: 'arena', camSmooth: true, strafeTilt: 0, speedo: false, stickMode: '8way',
+  // 3.0: opponent
+  botStyle: 'mixed', botJump: 15, botRail: 1, botRailTell: true, botRetreat: 'smart', botDash: true, botAdapt: false,
+  // 3.0: match and training
+  matchMode: 'endless', trainAutoFire: false, trainCount: 3, trainPace: true, roomTheme: 'carbon', killSnd: 'chime',
 };
-const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('aimyard.settings') || '{}'));
+let savedRaw = localStorage.getItem('aimyard.settings');
+let saved = {};
+try { saved = JSON.parse(savedRaw || '{}') || {}; } catch (e) { console.error('settings unreadable, using defaults', e); }
+const S = Object.assign({}, DEFAULTS, saved);
+// 3.0: everything saved by older versions is kept as it is; a copy goes aside before anything new is written
+if (savedRaw && !localStorage.getItem('aimyard.settings.v2')) { try { localStorage.setItem('aimyard.settings.v2', savedRaw); } catch (e) { /* storage full */ } }
+if (savedRaw && !('railVis' in saved)) { // whoever had hidden the beams wants the rail trails hidden too
+  S.railVis = S.beamVis !== false; S.enemyRailVis = S.enemyBeamVis !== false;
+}
 const saveSettings = () => localStorage.setItem('aimyard.settings', JSON.stringify(S));
 // 2.4: dynamic resolution made phones render at 60% (soft, blurry image); it is
 // now opt-in, so switch it off once for everyone who had the old default
@@ -48,7 +74,7 @@ const NATIVE = window.AimyardNative || null;
 // 1 unit ~ 1 metre. Speeds follow classic arena-shooter feel.
 const TICK = 1 / 125;
 const MAXSPEED = 10, ACCEL = 10, AIRACCEL = 1, FRICTION = 6, STOPSPEED = 3.1;
-const AIRSTRAFE_ACCEL = 70, AIRSTRAFE_WISH = 0.95;
+const AIRSTRAFE_ACCEL = 70, AIRSTRAFE_WISH = 0.95, AIRBRAKE = 2.8, AIRCONTROL = 130;
 const GRAVITY = 25, JUMPVEL = 8.4, STEP = 0.56;
 const PR = 0.42, PH = 1.75, EYE = 1.55;
 // air dash: one per airtime, redirects and boosts horizontal speed
@@ -102,7 +128,9 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   // the FOV setting is horizontal at 4:3, widened for wider screens
-  camera.fov = baseFov = hfovToV(S.fov, 4 / 3);
+  // "size on screen" then magnifies the picture without changing degrees per swipe
+  const v = THREE.MathUtils.degToRad(hfovToV(S.fov, 4 / 3)) / 2;
+  camera.fov = baseFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(v) / Math.max(0.7, Math.min(2, +S.viewZoom || 1))));
   camera.updateProjectionMatrix();
   emit('resize', w, h);
 }
@@ -241,6 +269,46 @@ function addCrenels(axis, from, to, fixed0, fixed1, y, color) {
   }
 }
 
+// Look of the training rooms: flat, even light and a quiet grid, so targets are the
+// brightest thing on screen. Colours come from S.roomTheme.
+const ROOM_THEMES = {
+  carbon: { bg: 0x0d1117, floor: ['#171d25', '#222b36'], wall: ['#1d2530', '#2b3644'], side: ['#161c25', '#222b37'], block: ['#283341', '#3b4a5c'], trim: 0x46e6f0 },
+  steel: { bg: 0x59626d, floor: ['#4a525c', '#59626d'], wall: ['#6a7480', '#7b8692'], side: ['#5e6772', '#6d7783'], block: ['#7a8591', '#8f9aa6'], trim: 0xe8eef4 },
+  light: { bg: 0xdfe5ea, floor: ['#c3cad1', '#aeb7c0'], wall: ['#e3e8ec', '#c9d1d8'], side: ['#d5dce2', '#bcc5cd'], block: ['#b3bcc6', '#98a3ae'], trim: 0x2c3a48 },
+  neon: { bg: 0x0a0616, floor: ['#0d0820', '#3a1a78'], wall: ['#120a2b', '#5a22b0'], side: ['#0e0822', '#2b1a80'], block: ['#1c1040', '#7a35e0'], trim: 0xff4df0 },
+};
+const roomTex = new Map();
+function roomLook(fogN, fogF) {
+  const id = ROOM_THEMES[S.roomTheme] ? S.roomTheme : 'carbon', T = ROOM_THEMES[id];
+  scene.background = new THREE.Color(T.bg); scene.fog = new THREE.Fog(T.bg, fogN * 1.6, fogF * 1.6);
+  if (!roomTex.has(id)) {
+    const mk = ([base, line]) => {
+      const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+      g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = line; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256);
+      g.lineWidth = 2; g.globalAlpha = 0.45; g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 256); g.moveTo(0, 128); g.lineTo(256, 128); g.stroke();
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      return new THREE.MeshBasicMaterial({ map: t });
+    };
+    roomTex.set(id, { floor: mk(T.floor), wall: mk(T.wall), side: mk(T.side), block: mk(T.block), trim: new THREE.MeshBasicMaterial({ color: T.trim }) });
+  }
+  return roomTex.get(id);
+}
+// a box with a 3 m grid texture in world units on every face
+function panel(x0, y0, z0, x1, y1, z1, material) {
+  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i) + cx, y = P.getY(i) + cy, z = P.getZ(i) + cz;
+    if (Math.abs(N.getY(i)) > 0.5) U.setXY(i, x / 3, z / 3); else if (Math.abs(N.getX(i)) > 0.5) U.setXY(i, z / 3, y / 3); else U.setXY(i, x / 3, y / 3);
+  }
+  const m = new THREE.Mesh(g, material); m.position.set(cx, cy, cz); worldGroup.add(m);
+  boxes.push({ a: [x0, y0, z0], b: [x1, y1, z1] });
+}
+function trimBox(x0, y0, z0, x1, y1, z1, material) {
+  const m = new THREE.Mesh(boxGeo, material); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.scale.set(x1 - x0, y1 - y0, z1 - z0); worldGroup.add(m);
+}
+
 const MAPS = {
   // A grey, fogged castle courtyard: raised walkways, a gate wall with arches,
   // a round corner tower, spires on the battlements.
@@ -332,20 +400,29 @@ const MAPS = {
     addJumpPad(-13, 0, 0, 2.2, 2.2, [-3, 14, 0], 0xffa23a); addJumpPad(13, 0, 0, 2.2, 2.2, [3, 14, 0], 0xffa23a);
   },
 
-  // Neutral training room used by the scenarios.
+  // Training room used by the scenarios: same dimensions as always, cleaner look.
   room() {
-    scene.background = new THREE.Color(0x8e98a3);
-    scene.fog = new THREE.Fog(0x8e98a3, 30, 90);
-    const W = 15, F = -17, B = 12, H = 12, c = 0x5d6167, w = 0x6b7077;
-    addBox(-W - 1, -1, F - 1, W + 1, 0, B + 1, c);
-    addBox(-W - 1, 0, F - 1, W + 1, H, F, w);
-    addBox(-W - 1, 0, B, W + 1, H, B + 1, w);
-    addBox(-W - 1, 0, F, -W, H, B, w);
-    addBox(W, 0, F, W + 1, H, B, w);
-    const grid = new THREE.GridHelper(2 * W, 2 * W / 2, 0x6e7278, 0x656970);
-    grid.position.set(0, 0.01, (F + B) / 2); grid.scale.z = (B - F) / (2 * W);
-    worldGroup.add(grid);
+    const W = 15, F = -17, B = 12, H = 12, th = roomLook(14, 60);
+    panel(-W - 1, -1, F - 1, W + 1, 0, B + 1, th.floor); panel(-W - 1, H, F - 1, W + 1, H + 1, B + 1, th.side);
+    panel(-W - 1, 0, F - 1, W + 1, H, F, th.wall); panel(-W - 1, 0, B, W + 1, H, B + 1, th.wall);
+    panel(-W - 1, 0, F, -W, H, B, th.side); panel(W, 0, F, W + 1, H, B, th.side);
+    trimBox(-W, 0, F, W, 0.07, F + 0.07, th.trim); trimBox(-W, 0, F, -W + 0.07, 0.07, B, th.trim); trimBox(W - 0.07, 0, F, W, 0.07, B, th.trim);
     spawns = [[0, 0, 6]];
+  },
+  // Small arena for the duel and movement drills: pillars, two platforms, low cover.
+  pit() {
+    const X = 18, H = 9, th = roomLook(24, 90);
+    panel(-X - 1, -1, -X - 1, X + 1, 0, X + 1, th.floor); panel(-X - 1, H, -X - 1, X + 1, H + 1, X + 1, th.side);
+    panel(-X - 1, 0, -X - 1, X + 1, H, -X, th.wall); panel(-X - 1, 0, X, X + 1, H, X + 1, th.wall);
+    panel(-X - 1, 0, -X, -X, H, X, th.side); panel(X, 0, -X, X + 1, H, X, th.side);
+    for (const [x, z] of [[-7, -5], [7, 5]]) { panel(x - 1, 0, z - 1, x + 1, H, z + 1, th.block); trimBox(x - 1.04, 0, z - 1.04, x + 1.04, 0.08, z + 1.04, th.trim); }
+    for (const [x, z] of [[6, -8], [-6, 8]]) { panel(x - 2.2, 0, z - 0.4, x + 2.2, 1.15, z + 0.4, th.block); trimBox(x - 2.2, 1.15, z - 0.42, x + 2.2, 1.21, z + 0.42, th.trim); }
+    for (const s of [-1, 1]) {
+      panel(s > 0 ? X - 5 : -X, 0, -4, s > 0 ? X : -X + 5, 1.6, 4, th.block);
+      for (let i = 0; i < 4; i++) { const h = 0.4 * (4 - i), a = X - 5 - (i + 1) * 0.9; panel(s > 0 ? a : -a - 0.9, 0, -1.6, s > 0 ? a + 0.9 : -a, h, 1.6, th.block); }
+      trimBox(s > 0 ? X - 5.04 : -X, 1.6, -4.04, s > 0 ? X : -X + 5.04, 1.66, 4.04, th.trim);
+    }
+    spawns = [[0, 0, 14], [0, 0, -14], [-13, 0, -13], [13, 0, 13], [-13, 0, 13], [13, 0, -13]];
   },
 
   // Flat open range for pure tracking practice.
@@ -371,6 +448,7 @@ const MAP_INFO = {
   dusk: { name: 'Dusk Keep', desc: 'Maroon keep under a night sky, tiered ledges.' },
   range: { name: 'Open Range', desc: 'Flat open field for pure tracking.' },
   room: { name: 'Training Room', hidden: true },
+  pit: { name: 'The Pit', hidden: true },
 };
 let pickups = [], pads = [];
 let killY = -20, nav = null, mapBounds = null, currentMapName = null;
@@ -384,6 +462,7 @@ function buildMap(name) {
   const m = MAPS[name] || MAPS.courtyard;
   (typeof m === 'function' ? m : m.build)();
   scene.add(worldGroup);
+  ai.mapChanged();
   mapFog = scene.fog ? { color: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far } : null;
   emit('mapBuilt', { name, group: worldGroup, boxes, fog: mapFog, info: inf, bounds: mapBounds, nav });
 }
@@ -441,6 +520,7 @@ function groundAt(x, y, z, maxUp) {
   return g;
 }
 
+let stepUp = 0; // stairs climbed since the last frame: the camera glides over them
 function moveBody(e, dt) {
   const total = Math.max(Math.abs(e.vel.x), Math.abs(e.vel.y), Math.abs(e.vel.z)) * dt;
   const n = Math.max(1, Math.ceil(total / 0.15));
@@ -455,6 +535,7 @@ function moveBody(e, dt) {
       if (e.onGround) {
         const g = groundAt(nx, e.pos.y, nz, STEP);
         if (g > e.pos.y && g - e.pos.y <= STEP && !collides(nx, g + 0.001, nz)) {
+          if (e === player) stepUp += g + 0.001 - e.pos.y;
           e.pos.x = nx; e.pos.z = nz; e.pos.y = g + 0.001; continue;
         }
       }
@@ -490,6 +571,16 @@ function friction(e, dt) {
   const drop = Math.max(sp, STOPSPEED) * FRICTION * dt;
   const ns = Math.max(sp - drop, 0) / sp;
   e.vel.x *= ns; e.vel.z *= ns;
+}
+// holding only forward in the air steers the momentum toward where you look, without adding speed
+function airControl(e, wx, wz, dt) {
+  const sp = Math.hypot(e.vel.x, e.vel.z); if (sp < 0.5) return;
+  let vx = e.vel.x / sp, vz = e.vel.z / sp;
+  const dot = vx * wx + vz * wz; if (dot <= 0) return;
+  const k = AIRCONTROL * dot * dot * dt;
+  vx = vx * sp + wx * k; vz = vz * sp + wz * k;
+  const l = Math.hypot(vx, vz) || 1;
+  e.vel.x = vx / l * sp; e.vel.z = vz / l * sp;
 }
 // fwd/side in -1..1, yaw in radians; returns nothing, mutates e
 function physicsStep(e, fwd, side, yaw, jump, dt, dash) {
@@ -527,15 +618,23 @@ function physicsStep(e, fwd, side, yaw, jump, dt, dash) {
     if (e === bot && bot.model) bot.model.dash = 0.25;
   }
 
-  if (e.onGround && jump) {
-    e.vel.y = JUMPVEL; e.onGround = false;
+  // arena movement (player only): jumps still count a moment after running off a ledge
+  const arena = e === player && S.moveStyle !== 'classic';
+  if (e.onGround) { e.coyote = 0.09; } else e.coyote = Math.max(0, (e.coyote || 0) - dt);
+  if (jump && (e.onGround || (arena && e.coyote > 0 && e.vel.y <= 0))) {
+    e.vel.y = JUMPVEL; e.onGround = false; e.coyote = 0;
   }
   if (e.onGround) {
     friction(e, dt);
     accelerate(e, wx, wz, wish, ACCEL, dt);
   } else {
     if (e.air && fwd === 0 && side !== 0) accelerate(e, wx, wz, AIRSTRAFE_WISH, AIRSTRAFE_ACCEL, dt);
-    else accelerate(e, wx, wz, wish, AIRACCEL, dt);
+    else {
+      // pushing against your own momentum brakes harder, so a bad jump can be saved
+      const against = arena && e.air && wish > 0 && e.vel.x * wx + e.vel.z * wz < 0;
+      accelerate(e, wx, wz, wish, against ? AIRBRAKE : AIRACCEL, dt);
+      if (arena && e.air && fwd > 0 && side === 0) airControl(e, wx, wz, dt);
+    }
     if (e.dashT > 0) e.dashT -= dt; else e.vel.y -= GRAVITY * dt;
   }
   if (e.onGround) e.vel.y = Math.min(e.vel.y, 0);
@@ -656,7 +755,15 @@ const sfx = {
     else blip(big ? 520 : 1250 + Math.random() * 120, big ? 0.18 : 0.05, 'square', big ? 0.16 : 0.07);
   },
   rail: () => { noiseBurst(0.35, 0.25, 2400); blip(1400, 0.4, 'sawtooth', 0.08, 0.15); },
-  frag: () => { blip(660, 0.12, 'triangle', 0.2); setTimeout(() => blip(990, 0.2, 'triangle', 0.2), 90); },
+  frag: () => {
+    if (S.killSnd === 'off') return;
+    if (S.killSnd === 'crunch') { noiseBurst(0.12, 0.35, 1300); blip(190, 0.16, 'square', 0.16, 0.4); return; }
+    if (S.killSnd === 'zap') { blip(1900, 0.22, 'sawtooth', 0.13, 0.12); setTimeout(() => blip(700, 0.1, 'sine', 0.16, 0.5), 50); return; }
+    blip(660, 0.12, 'triangle', 0.2); setTimeout(() => blip(990, 0.2, 'triangle', 0.2), 90);
+  },
+  pop: () => { blip(740, 0.08, 'triangle', 0.16, 1.5); },
+  // the bot charging its rail: a rising whine you can place by ear
+  charge: (pos, t) => worldSound(pos, 14, (v) => blip(420, Math.max(0.2, t), 'sine', 0.16 * v, 3.2)),
   hurt: () => blip(180, 0.08, 'sawtooth', 0.08, 0.6),
   jump: () => blip(240, 0.06, 'triangle', 0.04, 1.6),
   die: () => blip(300, 0.6, 'sawtooth', 0.15, 0.2),
@@ -728,7 +835,9 @@ const beamGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.02, 1, 8, 1, 
 beamMesh.add(beamGlow);
 
 const trails = [];
-function addTrail(from, to, color) {
+// mine: true for your own rail. Each side can be hidden in the settings.
+function addTrail(from, to, color, mine = false) {
+  if (mine ? S.railVis === false : S.enemyRailVis === false) return;
   const len = from.distanceTo(to);
   const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.006, len, 6, 1, true),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
@@ -755,6 +864,10 @@ function emitSparks(p, n, speed) {
     sparkLife[k] = 0.3 + Math.random() * 0.3;
   }
 }
+// effect toggles: impacts on the world, and impacts on the enemy or a target
+function wallSparks(p, n, speed) { if (S.wallFx !== false) emitSparks(p, n, speed); }
+function hitSparks(p, n, speed) { if (S.hitFx !== false) emitSparks(p, n, speed); }
+function killSparks(p, n, speed) { if (S.killFx !== false) emitSparks(p, n, speed); }
 function updateSparks(dt) {
   for (let k = 0; k < SPARKS; k++) {
     if (sparkLife[k] <= 0) { sparkPos[k * 3 + 1] = -999; continue; }
@@ -979,38 +1092,40 @@ function spawnBot() {
     const d = Math.hypot(sp[0] - player.pos.x, sp[2] - player.pos.z) + Math.random() * 8;
     if (d > bd) { bd = d; best = sp; }
   }
+  if (run && run.sc.map !== 'pit') best = [Math.random() * 14 - 7, 0, -6 - Math.random() * 8];
   bot.pos.set(best[0], best[1] + 0.01, best[2]);
   bot.vel.set(0, 0, 0);
   bot.hp = MAXHP; bot.alive = true; bot.model.g.visible = true; bot.model.dead = -1; bot.model.g.rotation.set(0, 0, 0);
   bot.model.spawn = 0; bot.model.taunt = 0; bot.model.swap = 0; bot.model.footYaw = undefined; bot.model.lastW = 'beam';
   emitSparks(_spv.set(best[0], best[1] + 1, best[2]), 26, 4);
   bot.aimYaw = Math.atan2(-(player.pos.x - bot.pos.x), -(player.pos.z - bot.pos.z)); bot.aimPitch = 0; bot.yaw = bot.aimYaw;
-  bot.seenT = 0; bot.railHold = 0; bot.railCd = 0.8; bot.beamOn = false; bot.seekPk = null; bot.weapon = 'beam';
-  bot.goal = null; bot.path = null; bot.link = null; bot.navT = 0; bot.dashReady = true;
+  bot.dashReady = true; bot.onGround = false;
+  ai.spawn();
   bot.prev.copy(bot.pos); bot.rpos.copy(bot.pos);
 }
 
+// enemy size: the model and its hitbox grow together (movement keeps the normal body)
+const botK = () => Math.max(0.6, Math.min(2, +S.botScale || 1));
 function botHit(o, d, tmax) {
   if (!bot.alive) return Infinity;
+  const k = botK();
   if (S.hitbox === 'box') {
-    return rayBox(o, d, { a: [bot.pos.x - PR, bot.pos.y, bot.pos.z - PR], b: [bot.pos.x + PR, bot.pos.y + PH, bot.pos.z + PR] }, tmax);
+    return rayBox(o, d, { a: [bot.pos.x - PR * k, bot.pos.y, bot.pos.z - PR * k], b: [bot.pos.x + PR * k, bot.pos.y + PH * k, bot.pos.z + PR * k] }, tmax);
   }
-  return rayCylinder(o, d, bot.pos.x, bot.pos.z, 0.5, bot.pos.y, bot.pos.y + PH, tmax);
+  return rayCylinder(o, d, bot.pos.x, bot.pos.z, 0.5 * k, bot.pos.y, bot.pos.y + PH * k, tmax);
 }
 
-const _pkv = new THREE.Vector3(), _csD = new THREE.Vector3(), _toP = new THREE.Vector3(), _eyeB = new THREE.Vector3(), _eyeP = new THREE.Vector3(), _tg = new THREE.Vector3(), _before = new THREE.Vector3();
+const ai = createBotAI({
+  THREE, S, player, bot, C: { TICK, MAXHP, EYE, PR, PH, STEP, FRICTION, GRAVITY, MAXSPEED, BEAM_RANGE, BEAM_TICK, BEAM_DMG, RAIL_DMG, RAIL_CD },
+  physicsStep, floorAt, canSee, navNearest, navPath, navLinkType, sfx,
+  nav: () => nav, boxes: () => boxes, spawns: () => spawns, pads: () => pads, pickups: () => pickups,
+  getRun: () => run, firing: () => firing, playerDead: () => deathT > 0, fireRay: (r, dmg, rail) => botFireRay(r, dmg, rail),
+});
+const _csD = new THREE.Vector3();
 function canSee(from, to) {
   const d = _csD.copy(to).sub(from); const len = d.length(); d.divideScalar(len);
   return rayWorld(from, d, len) >= len - 0.05;
 }
-
-const SKILL = [null,
-  { speed: 0.65, jump: 0.15, change: [0.7, 1.6], aim: 0.18 },
-  { speed: 0.8, jump: 0.3, change: [0.45, 1.2], aim: 0.28 },
-  { speed: 0.92, jump: 0.45, change: [0.3, 0.9], aim: 0.38 },
-  { speed: 1.0, jump: 0.6, change: [0.2, 0.7], aim: 0.48 },
-  { speed: 1.0, jump: 0.75, change: [0.12, 0.5], aim: 0.6 },
-];
 
 // ---- rooftop navigation: maps may provide a graph of nodes and typed links
 // links: walk | jump | dash | pad | drop. The bot plans a path to the node
@@ -1067,169 +1182,10 @@ function floorAt(x, y, z, r = 0.12) {
   }
   return g;
 }
-function safeAhead(e, dx, dz, look) {
-  if (floorAt(e.pos.x, e.pos.y + 0.6, e.pos.z) <= e.pos.y - 2.2) return false; // already hanging over a drop
-  for (const f of [0.5, 1]) {
-    const px = e.pos.x + dx * look * f + e.vel.x * 0.12, pz = e.pos.z + dz * look * f + e.vel.z * 0.12;
-    if (floorAt(px, e.pos.y + 0.6, pz) <= e.pos.y - 2.2) return false;
-  }
-  return true;
-}
-// is there floor along a hop from here (takeoff keeps the current horizontal velocity)?
-function safeHop(e) {
-  if (floorAt(e.pos.x, e.pos.y + 0.3, e.pos.z) < e.pos.y - 0.6) return false;
-  const vx = e.vel.x, vz = e.vel.z, hs = Math.hypot(vx, vz);
-  if (hs < 0.5) return true;
-  const L = hs * 0.68 + 0.6; // flat airtime 0.67 s + slide margin
-  for (const f of [0.25, 0.5, 0.75, 0.9, 1.0, 1.15]) {
-    const px = e.pos.x + vx / hs * L * f, pz = e.pos.z + vz / hs * L * f;
-    if (floorAt(px, e.pos.y + 0.3, pz) < e.pos.y - 0.6) return false;
-  }
-  return true;
-}
-// distance needed to stop from the current ground speed (+ margin)
-function stopDist(e) { const sp = Math.hypot(e.vel.x, e.vel.z); return sp / FRICTION + 0.6; }
-function botThinkNav(dt, sk) {
-  const toP = _toP.subVectors(player.pos, bot.pos); toP.y = 0;
-  const dist = toP.length();
-  const faceYaw = Math.atan2(-toP.x, -toP.z);
-  const eyeB = _eyeB.copy(bot.pos); eyeB.y += EYE;
-  const eyeP = _eyeP.copy(player.pos); eyeP.y += EYE;
-  const sees = canSee(eyeB, eyeP);
-  bot.strafeT -= dt;
-  if (bot.strafeT <= 0) {
-    bot.strafe = Math.random() < 0.5 ? -1 : 1;
-    if (Math.random() < 0.12) bot.strafe = 0;
-    bot.strafeT = sk.change[0] + Math.random() * (sk.change[1] - sk.change[0]);
-  }
-  let fwd = 0, side = 0, yaw = faceYaw, jump = false, dash = false;
-  if (bot.onGround) {
-    if (bot.link && bot.airT > 0.08) {
-      // landed after a gap link
-      const t = nav.nodes[bot.link.to];
-      if (Math.hypot(bot.pos.x - t[0], bot.pos.z - t[2]) < 2.2 && Math.abs(bot.pos.y - t[1]) < 1.2) bot.pi++;
-      else bot.navT = 0;
-      bot.link = null;
-    }
-    bot.airT = 0;
-    bot.navT -= dt;
-    if (bot.navT <= 0 || !bot.path) {
-      // hurt: head for health first; otherwise hunt the player
-      bot.seekPk = botWantedPickup();
-      const a = navNearest(bot.pos), b = bot.seekPk ? navNearest(_pkv.set(bot.seekPk.x, bot.seekPk.y, bot.seekPk.z)) : navNearest(player.pos);
-      bot.path = navPath(a, b); bot.pi = 0; bot.navT = 0.6; bot.progT = 0;
-      if (bot.path && bot.path.length > 1) {
-        // skip the first node if we're already past it toward the second
-        const n0 = nav.nodes[bot.path[0]], n1 = nav.nodes[bot.path[1]];
-        // skip the first node only along a walk link; a gap link must start at its takeoff node
-        if (navLinkType(bot.path[0], bot.path[1]) === 'walk' && (Math.hypot(bot.pos.x - n0[0], bot.pos.z - n0[2]) < 1.0 ||
-          Math.hypot(bot.pos.x - n1[0], bot.pos.z - n1[2]) < Math.hypot(n0[0] - n1[0], n0[2] - n1[2]))) bot.pi = 1;
-      }
-    }
-  } else bot.airT = (bot.airT || 0) + dt;
-
-  const sameLevel = Math.abs(player.pos.y - bot.pos.y) < 2.5;
-  const railRange = bot.weapon === 'rail';
-  let engage = sees && dist < (railRange ? 30 : 22) && sameLevel && !bot.link && bot.onGround && (bot.engageBlockT || 0) <= 0 &&
-    !(bot.seekPk && dist > 5);
-  bot.engageBlockT = Math.max(0, (bot.engageBlockT || 0) - dt);
-  if (engage) {
-    // duel movement at the weapon's range; if the way is blocked by a drop, follow the path instead
-    fwd = bot.aggro ? (dist > 12 ? 1 : dist < 5 ? -1 : 0) : railRange ? (dist > 26 ? 1 : dist < 15 ? -1 : 0) : (dist > 13 ? 1 : dist < 6 ? -1 : 0);
-    side = bot.strafe;
-    const sy = Math.sin(faceYaw), cy = Math.cos(faceYaw);
-    let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side, wl = Math.hypot(wx, wz);
-    const vl = Math.hypot(bot.vel.x, bot.vel.z);
-    if (wl > 0 && !safeAhead(bot, wx / wl, wz / wl, stopDist(bot))) {
-      // try strafing the other way, else give up engaging for a moment
-      side = -side; bot.strafe = side; bot.strafeT = 0.4;
-      wx = -sy * fwd + cy * side; wz = -cy * fwd - sy * side; wl = Math.hypot(wx, wz);
-      if (wl > 0 && !safeAhead(bot, wx / wl, wz / wl, stopDist(bot))) {
-        if (fwd > 0) { engage = false; bot.engageBlockT = 1.5; fwd = 0; side = 0; } else { fwd = 0; side = 0; }
-      }
-    }
-    if (engage && vl > 1 && !safeAhead(bot, bot.vel.x / vl, bot.vel.z / vl, stopDist(bot))) {
-      // sliding toward an edge: push against our own velocity
-      yaw = Math.atan2(bot.vel.x, bot.vel.z); fwd = 1; side = 0;
-    } else if (engage) {
-      yaw = faceYaw;
-      bot.jumpT -= dt;
-      if (bot.jumpT <= 0) { bot.jumpT = 0.25 + Math.random() * 1.2; bot.hopping = Math.random() < sk.jump; }
-      wl = Math.hypot(wx, wz);
-      if (bot.hopping && safeHop(bot)) jump = true;
-      fwd *= sk.speed; side *= sk.speed;
-      const dd = botDodge(dt, side, faceYaw, (dx, dz) => safeAhead(bot, dx, dz, 11));
-      if (dd) { dash = dd; jump = false; }
-    }
-  }
-  if (bot.link) {
-    // airborne on a gap link: steer to the landing node, dash when needed
-    const t = nav.nodes[bot.link.to];
-    const dx = t[0] - bot.pos.x, dz = t[2] - bot.pos.z, rem = Math.hypot(dx, dz);
-    yaw = Math.atan2(-dx, -dz); fwd = rem > 0.6 ? 1 : 0;
-    const hs = Math.hypot(bot.vel.x, bot.vel.z);
-    // time until we fall back to the landing height
-    const h = bot.pos.y - t[1], vy = bot.vel.y;
-    const tl = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * Math.max(h, -1)))) / GRAVITY;
-    if (bot.dashReady && !bot.link.dashed) {
-      if (bot.link.type === 'dash' && vy < 0.8) dash = true;
-      else if (bot.link.type === 'pad') { if (bot.link.launched && vy < 0 && rem > hs * tl + 2) dash = true; } // pad arcs are aimed: only rescue a clearly short flight
-      else if (rem > hs * tl + 0.8 && vy < 3) dash = true;
-      if (dash) bot.link.dashed = true;
-    }
-  } else if (engage) {
-    // handled above
-  } else if (!bot.onGround) {
-    // airborne without a link (knocked off, hop): no steering back toward old nodes
-    fwd = 0;
-  } else if (bot.path && bot.pi < bot.path.length) {
-    const n = nav.nodes[bot.path[bot.pi]];
-    const dx = n[0] - bot.pos.x, dz = n[2] - bot.pos.z, hd = Math.hypot(dx, dz);
-    yaw = Math.atan2(-dx, -dz); fwd = 1;
-    // brake before a node where we must stop (path end or walk continues) if sliding past it would go over an edge
-    const last = bot.pi === bot.path.length - 1;
-    const nextType = last ? null : navLinkType(bot.path[bot.pi], bot.path[bot.pi + 1]);
-    const vl = Math.hypot(bot.vel.x, bot.vel.z);
-    if ((last || nextType === 'walk') && vl > 2 && hd < stopDist(bot) && !safeAhead(bot, bot.vel.x / vl, bot.vel.z / vl, stopDist(bot))) {
-      yaw = Math.atan2(bot.vel.x, bot.vel.z); fwd = 1;
-    }
-    if (bot.onGround && hd < 0.8 && Math.abs(bot.pos.y - n[1]) < 1.6) {
-      bot.pi++; bot.progT = 0;
-      if (bot.pi < bot.path.length) {
-        const type = navLinkType(bot.path[bot.pi - 1], bot.path[bot.pi]);
-        if (type === 'jump' || type === 'dash') {
-          bot.link = { to: bot.path[bot.pi], type, dashed: false };
-          const t = nav.nodes[bot.link.to];
-          yaw = Math.atan2(-(t[0] - bot.pos.x), -(t[2] - bot.pos.z));
-          jump = true;
-        } else if (type === 'pad') bot.link = { to: bot.path[bot.pi], type, dashed: false };
-      }
-    } else if (bot.onGround) {
-      bot.progT = (bot.progT || 0) + dt;
-      if (bot.progT > 2.5) { bot.navT = 0; bot.progT = 0; if (safeHop(bot)) jump = true; }
-      // walking: never stroll off a roof unless the link is a drop
-      const prevType = bot.pi > 0 ? navLinkType(bot.path[bot.pi - 1], bot.path[bot.pi]) : 'walk';
-      // slow down near drops only when we have to stop at this node; a run-up to a gap needs full speed
-      const runUp = nextType === 'jump' || nextType === 'dash' || nextType === 'drop' || nextType === 'pad';
-      if (!runUp && prevType === 'walk' && hd > 0.01 && !safeAhead(bot, dx / hd, dz / hd, Math.min(hd, stopDist(bot)))) fwd = Math.min(fwd, 0.35);
-    }
-  } else if (bot.seekPk && bot.onGround) {
-    // end of the path next to the pickup: step onto it
-    const dx = bot.seekPk.x - bot.pos.x, dz = bot.seekPk.z - bot.pos.z, hd = Math.hypot(dx, dz);
-    if (hd > 0.3 && safeAhead(bot, dx / hd, dz / hd, Math.min(hd, 2))) { yaw = Math.atan2(-dx, -dz); fwd = 1; }
-    if (!bot.seekPk.m.visible || bot.hp >= 45) { bot.seekPk = null; bot.navT = 0; }
-  } else if (sees && sameLevel) {
-    yaw = faceYaw; side = bot.strafe;
-    // idle strafing: never sidestep off a ledge
-    if (side && !safeAhead(bot, Math.cos(yaw) * side, -Math.sin(yaw) * side, 1.6)) side = 0;
-  }
-  return { fwd, side, yaw, jump, dash, sees, dist };
-}
-
 let freezeBot = false, testSpin = 0; // test hook: bot holds still (pose screenshots)
 function botThink(dt) {
   if (freezeBot) return;
-  if (run && run.sc.kind !== 'track') return;
+  if (run && (!run.sc.bot || run.phase !== 'go' && run.sc.kind === 'duel')) return;
   if (!bot.alive) {
     // the body keeps falling and sliding to a stop while the death plays
     if (bot.model && bot.model.dead >= 0 && bot.pos.y > killY + 1) physicsStep(bot, 0, 0, bot.yaw, false, dt);
@@ -1237,130 +1193,11 @@ function botThink(dt) {
     if (bot.respawn <= 0) spawnBot();
     return;
   }
-  const sk = SKILL[S.skill] || SKILL[3];
-  if (nav && !run) {
-    const r = botThinkNav(dt, sk);
-    botAim(dt, r.sees);
-    physicsStep(bot, r.fwd * sk.speed, r.side * sk.speed, r.yaw, r.jump, dt, r.dash);
-    botCombat(dt, r.sees, r.dist);
-    return;
-  }
-  const toP = _toP.subVectors(player.pos, bot.pos); toP.y = 0;
-  const dist = toP.length();
-  const faceYaw = Math.atan2(-toP.x, -toP.z);
-
-  // strafe direction changes at random intervals (unpredictable dodging)
-  bot.strafeT -= dt;
-  if (bot.strafeT <= 0) {
-    bot.strafe = Math.random() < 0.5 ? -1 : 1;
-    if (Math.random() < 0.12) bot.strafe = 0;
-    bot.strafeT = sk.change[0] + Math.random() * (sk.change[1] - sk.change[0]);
-  }
-  // keep the range that suits the weapon in hand
-  let fwd = 0;
-  const far = bot.aggro ? 12 : bot.weapon === 'rail' ? 26 : 14, near = bot.aggro ? 5 : bot.weapon === 'rail' ? 15 : 6;
-  if (dist > far) fwd = 1; else if (dist < near) fwd = -1; else if (Math.random() < 0.01) fwd = Math.random() < 0.5 ? 1 : -1;
-  // wander toward a goal when far or out of sight
-  const eyeB = _eyeB.copy(bot.pos); eyeB.y += EYE;
-  const eyeP = _eyeP.copy(player.pos); eyeP.y += EYE;
-  const sees = canSee(eyeB, eyeP);
-  let yaw = faceYaw;
-  const pk = botWantedPickup();
-  if (pk && !(sees && dist < 5)) {
-    // hurt: grab health
-    yaw = Math.atan2(-(pk.x - bot.pos.x), -(pk.z - bot.pos.z)); fwd = 1;
-  } else if (!sees) {
-    bot.goalT -= dt;
-    if (!bot.goal || bot.goalT <= 0) { bot.goal = player.pos.clone(); bot.goalT = 2; }
-    const tg = _tg.subVectors(bot.goal, bot.pos);
-    yaw = Math.atan2(-tg.x, -tg.z); fwd = 1;
-  }
-  // jumping / bunny hops
-  let jump = false;
-  bot.jumpT -= dt;
-  if (bot.jumpT <= 0) { bot.jumpT = 0.25 + Math.random() * 1.2; bot.hopping = Math.random() < sk.jump; }
-  if (bot.hopping) jump = true;
-  if (run && run.sc.air) jump = true;
-
-  // unstick: if it barely moved while trying to approach, hop and side-step for a moment
-  bot.stuckT = bot.stuckT || 0; bot.unstickT = Math.max(0, (bot.unstickT || 0) - dt);
-  if (bot.unstickT > 0) { jump = true; yaw += bot.unstickDir * 1.1; fwd = 1; }
-
-  const dd = sees ? botDodge(dt, bot.strafe, faceYaw, (dx, dz) => safeAhead(bot, dx, dz, 9)) : null;
-  botAim(dt, sees);
-  // flip strafe if blocked
-  const before = _before.copy(bot.pos);
-  const speedScale = sk.speed;
-  physicsStep(bot, fwd * speedScale, bot.strafe * speedScale, yaw, jump && !dd, dt, dd || false);
-  if (bot.onGround && bot.pos.distanceToSquared(before) < 1e-6 && bot.strafe !== 0) bot.strafe = -bot.strafe;
-  const moved = Math.hypot(bot.pos.x - before.x, bot.pos.z - before.z) / Math.max(dt, 1e-4);
-  if (fwd === 1 && (dist > 17 || !sees) && moved < 2.5) bot.stuckT += dt; else bot.stuckT = Math.max(0, bot.stuckT - dt * 2);
-  if (bot.stuckT > 0.5 && bot.unstickT <= 0) { bot.unstickT = 0.8; bot.unstickDir = Math.random() < 0.5 ? -1 : 1; bot.stuckT = 0; bot.goal = null; }
-
-  botCombat(dt, sees, dist);
+  ai.think(dt);
 }
-// ---- bot combat: human-like aim and real shots.
-// The bot sees the player with a reaction delay (a history of player states),
-// turns at a limited speed with a natural wobble, leads moving targets, and
-// fires real rays: the beam up close, the rail at range (visible beam / trail).
-const BOT_AIM = [null,
-  { react: 0.32, turn: 6, noise: 0.026, lead: 0.6, dmg: 0.45, hold: 0.55, cone: 0.09, dodge: 0.25, dash: 0.12 },
-  { react: 0.26, turn: 8, noise: 0.019, lead: 0.75, dmg: 0.55, hold: 0.45, cone: 0.075, dodge: 0.45, dash: 0.25 },
-  { react: 0.2, turn: 11, noise: 0.013, lead: 0.88, dmg: 0.65, hold: 0.36, cone: 0.06, dodge: 0.65, dash: 0.4 },
-  { react: 0.15, turn: 14, noise: 0.009, lead: 0.96, dmg: 0.75, hold: 0.28, cone: 0.048, dodge: 0.8, dash: 0.6 },
-  { react: 0.11, turn: 18, noise: 0.006, lead: 1.0, dmg: 0.85, hold: 0.22, cone: 0.04, dodge: 0.95, dash: 0.8 },
-];
-const PHIST = 96, phist = [];
-for (let i = 0; i < PHIST; i++) phist.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
-let phIdx = 0;
-function recordPlayer() {
-  phIdx = (phIdx + 1) % PHIST;
-  const h = phist[phIdx];
-  h.x = player.pos.x; h.y = player.pos.y; h.z = player.pos.z; h.vx = player.vel.x; h.vy = player.vel.y; h.vz = player.vel.z;
-}
-function resetPlayerHistory() { for (let i = 0; i < PHIST; i++) { phIdx = i; recordPlayer(); } }
-function perceivedPlayer(delay) {
-  const n = Math.min(PHIST - 1, Math.round(delay / TICK));
-  return phist[(phIdx - n + PHIST) % PHIST];
-}
-function wrapA(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+const recordPlayer = () => ai.record(), resetPlayerHistory = () => ai.resetHistory();
 const _bo = new THREE.Vector3(), _bd = new THREE.Vector3(), _bmz = new THREE.Vector3();
-function botAim(dt, sees) {
-  const A = BOT_AIM[S.skill] || BOT_AIM[3];
-  if (bot.aimYaw === undefined) { bot.aimYaw = bot.yaw; bot.aimPitch = 0; }
-  if (!bot.lastSeen) { bot.lastSeen = new THREE.Vector3().copy(player.pos); bot.wobT = Math.random() * 50; }
-  const ex = bot.pos.x, ey = bot.pos.y + 1.5, ez = bot.pos.z;
-  let tx, ty, tz;
-  if (sees) {
-    bot.seenT = (bot.seenT || 0) + dt;
-    const h = perceivedPlayer(A.react);
-    // hitscan weapons: predict where the player is now from what it saw `react` ago
-    const lead = A.react * A.lead;
-    tx = h.x + h.vx * lead; ty = h.y + 1.05 + Math.max(-2, Math.min(2, h.vy * lead * 0.5)); tz = h.z + h.vz * lead;
-    bot.lastSeen.set(h.x, h.y, h.z);
-  } else {
-    bot.seenT = 0;
-    const vl = Math.hypot(bot.vel.x, bot.vel.z);
-    if (vl > 3 && bot.onGround) { tx = ex + bot.vel.x; ty = ey; tz = ez + bot.vel.z; } // look where it runs
-    else { tx = bot.lastSeen.x; ty = bot.lastSeen.y + 1.05; tz = bot.lastSeen.z; }
-  }
-  const dx = tx - ex, dz = tz - ez;
-  const wantYaw = Math.atan2(-dx, -dz), wantPitch = Math.atan2(ty - ey, Math.hypot(dx, dz) || 1);
-  // wobble grows when the bot moves and when the target moves fast
-  const ps = Math.hypot(player.vel.x, player.vel.z), bs = Math.hypot(bot.vel.x, bot.vel.z);
-  const wob = A.noise * (1 + 0.3 * Math.min(1, bs / MAXSPEED) + 0.5 * Math.min(1, ps / 12) + (bot.onGround ? 0 : 0.35));
-  bot.wobT += dt;
-  const nY = (Math.sin(bot.wobT * 2.3) * 0.6 + Math.sin(bot.wobT * 5.7 + 1.3) * 0.4) * wob;
-  const nP = (Math.sin(bot.wobT * 1.9 + 2.1) * 0.6 + Math.sin(bot.wobT * 4.3 + 0.7) * 0.4) * wob * 0.6;
-  // limited turn speed, proportional settle (no instant snaps)
-  const dyaw = wrapA(wantYaw + nY - bot.aimYaw), dp = (wantPitch + nP) - bot.aimPitch;
-  const capY = A.turn * dt, capP = A.turn * 0.7 * dt;
-  bot.aimYaw = wrapA(bot.aimYaw + Math.max(-capY, Math.min(capY, dyaw * Math.min(1, 20 * dt))));
-  bot.aimPitch += Math.max(-capP, Math.min(capP, dp * Math.min(1, 20 * dt)));
-  // how far off the bot believes its aim is (decides when to shoot)
-  bot.aimErr = Math.abs(wrapA(wantYaw - bot.aimYaw)) + Math.abs(wantPitch - bot.aimPitch);
-  bot.yaw = bot.aimYaw;
-}
 function botEyeRay() {
   _bo.set(bot.pos.x, bot.pos.y + 1.5, bot.pos.z);
   const cp = Math.cos(bot.aimPitch);
@@ -1381,77 +1218,28 @@ function botFireRay(range, dmg, rail) {
     addTrail(botMuzzle(_bmz).clone(), end, 0xffa23a);
     sfx.rail();
     if (bot.model) bot.model.recoil = 1;
-    if (!hit) emitSparks(end, 10, 3);
+    if (!hit) wallSparks(end, 10, 3);
   }
   if (hit) damagePlayer(dmg);
   return hit;
 }
-function botCombat(dt, sees, dist) {
-  const A = BOT_AIM[S.skill] || BOT_AIM[3];
-  bot.railCd = Math.max(0, (bot.railCd || 0) - dt);
-  bot.beamOn = false;
-  if (!S.botFire || run || player.hp <= 0) { bot.railHold = 0; return; }
-  // mood: mostly pushes in with the beam, sometimes holds range with the rail (re-rolled every few s)
-  bot.moodT = (bot.moodT || 0) - dt;
-  if (bot.moodT <= 0) { bot.moodT = 4 + Math.random() * 5; bot.aggro = Math.random() < (bot.hp > 50 ? 0.7 : 0.35); }
-  // weapon by range, with hysteresis
-  if (!bot.weapon) bot.weapon = 'beam';
-  if (bot.weapon === 'beam' && dist > (bot.aggro ? 24 : 18)) bot.weapon = 'rail';
-  else if (bot.weapon === 'rail' && dist < (bot.aggro ? 16 : 12)) bot.weapon = 'beam';
-  if (!sees || bot.seenT < A.react * 0.6) { bot.railHold = 0; return; }
-  if (bot.weapon === 'beam') {
-    if (dist < BEAM_RANGE && bot.aimErr < A.cone * 2.4) {
-      bot.beamOn = true; bot.firing = 0.1;
-      bot.beamCd = (bot.beamCd || 0) - dt;
-      while (bot.beamCd <= 0) { bot.beamCd += BEAM_TICK; botFireRay(BEAM_RANGE, BEAM_DMG * A.dmg, false); }
-    } else bot.beamCd = 0;
-  } else if (bot.railCd <= 0) {
-    // settle the crosshair, then take the shot
-    if (bot.aimErr < A.cone) bot.railHold = (bot.railHold || 0) + dt; else bot.railHold = Math.max(0, (bot.railHold || 0) - dt * 2);
-    if (bot.railHold >= A.hold) { bot.railHold = 0; bot.railCd = RAIL_CD * 1.1; botFireRay(300, RAIL_DMG * A.dmg, true); }
-  }
-}
-// is the player aiming at the bot right now? (dodge trigger)
-function playerThreat() {
-  const cp = Math.cos(player.pitch);
-  const vx = -Math.sin(player.yaw) * cp, vy = Math.sin(player.pitch), vz = -Math.cos(player.yaw) * cp;
-  const bx = bot.pos.x - player.pos.x, by = bot.pos.y + 1 - (player.pos.y + EYE), bz = bot.pos.z - player.pos.z;
-  const bl = Math.hypot(bx, by, bz) || 1;
-  const dot = (vx * bx + vy * by + vz * bz) / bl;
-  return dot > Math.cos(Math.min(0.25, 0.9 / bl + 0.04));
-}
-// movement tweaks shared by both bot brains while it fights: dodge timing and dodge dashes
-function botDodge(dt, side, faceYaw, safeFn) {
-  const A = BOT_AIM[S.skill] || BOT_AIM[3];
-  bot.dodgeCd = Math.max(0, (bot.dodgeCd || 0) - dt);
-  const threat = playerThreat() && (firing || player.weapon === 'rail');
-  if (!threat) return null;
-  // react to being aimed at: change strafe direction sooner
-  if (bot.strafeT > 0.3 && Math.random() < A.dodge * dt * 3) bot.strafeT = 0.05 + Math.random() * 0.2;
-  if (bot.dodgeCd <= 0 && Math.random() < A.dash * dt * 1.5) {
-    const s = side || (Math.random() < 0.5 ? -1 : 1);
-    const sy = Math.sin(faceYaw), cy = Math.cos(faceYaw);
-    const dx = cy * s, dz = -sy * s;
-    bot.dodgeCd = 2.2 + Math.random() * 2.5;
-    if (!safeFn || safeFn(dx, dz)) return { x: dx * 0.97, y: 0.12, z: dz * 0.97, p: 16 };
-  }
-  return null;
-}
-// the nearest health pickup that is up, when the bot is hurt
-function botWantedPickup() {
-  if (!S.pickups || bot.hp >= 45 || !pickups.length) return null;
-  let best = null, bd = Infinity;
-  for (const pk of pickups) {
-    if (!pk.m.visible || pk.t > 0) continue;
-    const d = Math.hypot(pk.x - bot.pos.x, pk.z - bot.pos.z) + Math.abs(pk.y - bot.pos.y) * 2;
-    if (d < bd && d < 45) { bd = d; best = pk; }
-  }
-  return best;
+// thin sight line while the bot charges its rail: thicker and brighter until it fires
+const tell = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 5, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, opacity: 0.4, depthWrite: false, fog: false }));
+tell.visible = false; tell.frustumCulled = false; scene.add(tell);
+function updateTell() {
+  const on = bot.charge > 0 && bot.alive && state === 'play' && S.botRailTell !== false;
+  tell.visible = on; if (!on) return;
+  botEyeRay();
+  const end = _bo.addScaledVector(_bd, rayWorld(_bo, _bd, 120)), from = botMuzzle(_bmz), len = from.distanceTo(end), k = 1 - bot.charge / (bot.chargeMax || 0.5);
+  tell.position.copy(from).lerp(end, 0.5); tell.scale.set(0.006 + 0.022 * k, len, 0.006 + 0.022 * k);
+  tell.quaternion.setFromUnitVectors(_yUp, _bdir.copy(end).sub(from).normalize());
+  tell.material.opacity = 0.15 + 0.65 * k * k;
 }
 // bot weapon beam (visual only; damage is done in botCombat)
-const botBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.01, 1, 6, 1, true),
+const botBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.012, 1, 6, 1, true),
   new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.9, depthWrite: false }));
-botBeam.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.025, 1, 8, 1, true),
+botBeam.add(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.035, 1, 8, 1, true),
   new THREE.MeshBasicMaterial({ color: 0xff8a20, transparent: true, opacity: 0.25, depthWrite: false })));
 botBeam.visible = false; botBeam.frustumCulled = false;
 scene.add(botBeam);
@@ -1465,11 +1253,13 @@ function updateBotBeam() {
   const tp = rayCylinder(_bo, _bd, player.pos.x, player.pos.z, 0.42, player.pos.y, player.pos.y + PH, tw);
   const end = _bo.addScaledVector(_bd, Math.min(tw, tp));
   const from = botMuzzle(_bmz);
+  // a beam that ends in your face would fill the screen: stop it short of the camera and low
+  if (tp < tw) { end.lerp(from, Math.min(0.5, 1.6 / Math.max(0.1, from.distanceTo(end)))); }
   const len = from.distanceTo(end);
   botBeam.position.copy(from).lerp(end, 0.5);
   botBeam.scale.set(0.8 + Math.random() * 0.4, len, 0.8 + Math.random() * 0.4);
   botBeam.quaternion.setFromUnitVectors(_yUp, _bdir.copy(end).sub(from).normalize());
-  if (tw < BEAM_RANGE && tp >= tw && Math.random() < 0.4) emitSparks(end, 1, 2);
+  if (tw < BEAM_RANGE && tp >= tw && Math.random() < 0.4) wallSparks(end, 1, 2);
 }
 
 const mixN = (a, b, t) => a + (b - a) * t;
@@ -1533,7 +1323,8 @@ function updateBotModel(dt, bot = BOT) {
   // spawn-in: rises out of a crouch with a quick stretch
   m.spawn = Math.min(1, (m.spawn === undefined ? 1 : m.spawn) + dt * 2.4);
   const sp0 = 1 - easeOut(m.spawn);
-  m.g.scale.set(1 + 0.12 * sp0, 1 - 0.18 * sp0, 1 + 0.12 * sp0);
+  const bk = bot === BOT ? botK() : 1;
+  m.g.scale.set((1 + 0.12 * sp0) * bk, (1 - 0.18 * sp0) * bk, (1 + 0.12 * sp0) * bk);
   // velocity in the model frame (forward = -Z)
   const sy = Math.sin(bot.yaw), cy = Math.cos(bot.yaw);
   const fwd = -bot.vel.x * sy - bot.vel.z * cy, right = bot.vel.x * cy - bot.vel.z * sy;
@@ -1687,6 +1478,7 @@ function feed(msg) {
 let hitmarkT = 0;
 const dmgAccum = { v: 0, t: 0, el: null };
 function showDamage(amount, worldPos, big) {
+  if (S.dmgNums === false) return;
   const p = worldPos.clone().project(camera);
   if (p.z > 1) return;
   const x = (p.x * 0.5 + 0.5) * innerWidth, y = (-p.y * 0.5 + 0.5) * innerHeight;
@@ -1708,11 +1500,12 @@ function damageBot(dmg, at, big, info = {}) {
   bot.hp -= dmg; bot.lastHurt = simTime;
   const dist = player.pos.distanceTo(bot.pos);
   emit('hit', { weapon: player.weapon, dmg, headshot: !!info.headshot, point: at, distance: dist, scenario: !!run });
-  if (run) bot.hp = MAXHP;
+  const duel = run && run.sc.kind === 'duel';
+  if (run) { if (duel) run.dealt += Math.min(dmg, bot.hp + dmg); else bot.hp = MAXHP; }
   hitmarkT = 0.08;
   sfx.hit(dmg);
   showDamage(dmg, at, big);
-  emitSparks(at, big ? 24 : 4, big ? 6 : 3);
+  hitSparks(at, big ? 24 : 4, big ? 6 : 3);
   // which side of the bot the shot came from (-1 left .. 1 right)
   const hx = player.pos.x - bot.pos.x, hz = player.pos.z - bot.pos.z, hl = Math.hypot(hx, hz) || 1;
   const hside = (hx * Math.cos(bot.yaw) - hz * Math.sin(bot.yaw)) / hl;
@@ -1725,12 +1518,14 @@ function damageBot(dmg, at, big, info = {}) {
     const m = bot.model;
     m.deathHead = !!info.headshot; m.deathSide = hside >= 0 ? -1 : 1;
     m.deathType = info.headshot ? 0 : Math.abs(hside) > 0.55 ? 2 : (Math.random() < 0.5 ? 0 : 1);
-    player.kills++;
-    emitSparks(bot.pos.clone().setY(bot.pos.y + 1), 60, 9);
+    killSparks(bot.pos.clone().setY(bot.pos.y + 1), 60, 9);
     sfx.frag();
+    if (run) { run.frags++; bot.respawn = 0.8; player.hp = Math.min(MAXHP, player.hp + 100); return; } // drills: no career stats
+    player.kills++; ai.onFrag(true);
     feed(info.headshot ? 'headshot! you fragged the bot' : 'you fragged the bot');
     emit('kill', { weapon: player.weapon, headshot: !!info.headshot, distance: dist, playerAirborne: !player.onGround,
-      victimAirborne: !bot.onGround, hpLeft: Math.floor(player.hp), botSkill: S.skill, map: loadedMap });
+      victimAirborne: !bot.onGround, hpLeft: Math.floor(player.hp), botSkill: S.botAdapt ? Math.floor(ai.level()) : S.skill, map: loadedMap });
+    matchCheck();
   }
 }
 // death cam: the view drops and rolls for 1.5 s, then a respawn with a flash
@@ -1745,17 +1540,23 @@ function startDeath(msg) {
 function damagePlayer(dmg, src) {
   if (deathT > 0) return;
   if (src) { netDamagePlayer(dmg, src); return; }
-  player.hp -= dmg; player.lastHurt = simTime;
+  player.hp -= dmg; player.lastHurt = simTime; dmgTaken += dmg;
   sfx.hurt();
-  dmgDirT = 0.9; hurtFlash = Math.min(1, hurtFlash + 0.25 + dmg / 120);
+  dmgDirT = 0.9; hurtFlash = Math.min(0.75, hurtFlash + 0.08 + dmg / 110);
+  if (run) { // duel drills keep their own score
+    run.taken += dmg;
+    if (player.hp <= 0) { run.deaths++; sfx.die(); startDeath('FRAGGED'); deathT = 0.9; }
+    return;
+  }
   emit('damageTaken', { dmg, hp: player.hp });
   if (player.hp <= 0) {
-    player.deaths++;
+    player.deaths++; ai.onFrag(false);
     sfx.die();
     feed('the bot fragged you');
     emit('death', { map: loadedMap });
     if (bot.model && bot.alive) bot.model.taunt = 1.6;
     startDeath('FRAGGED BY THE BOT');
+    matchCheck();
   }
 }
 
@@ -1763,7 +1564,7 @@ function damagePlayer(dmg, src) {
 function netDamagePlayer(dmg, src) {
   player.hp = src.hp; player.lastHurt = simTime;
   sfx.hurt();
-  dmgDirT = 0.9; hurtFlash = Math.min(1, hurtFlash + 0.25 + dmg / 120);
+  dmgDirT = 0.9; hurtFlash = Math.min(0.75, hurtFlash + 0.08 + dmg / 110);
   emit('damageTaken', { dmg, hp: player.hp });
   if (player.hp <= 0) {
     sfx.die();
@@ -1772,7 +1573,7 @@ function netDamagePlayer(dmg, src) {
   }
 }
 // online: hit effects on another player (the host confirms the damage)
-function netHitFx(dmg, at, big) { hitmarkT = 0.08; sfx.hit(dmg); showDamage(dmg, at, big); emitSparks(at, big ? 24 : 4, big ? 6 : 3); }
+function netHitFx(dmg, at, big) { hitmarkT = 0.08; sfx.hit(dmg); showDamage(dmg, at, big); hitSparks(at, big ? 24 : 4, big ? 6 : 3); }
 // what the player's shots can hit: the bot, or the other players online
 function shotTarget(o, d, tmax) { return NET ? NET.hit(o, d, tmax) : botHit(o, d, tmax); }
 
@@ -1789,12 +1590,14 @@ function lookDash() {
   _lookDash.p = Math.max(10, Math.min(40, +S.dashPower || 24));
   return _lookDash;
 }
-let firing = false, tapLatch = false, beamLatched = false;
+let firing = false, tapLatch = false, beamLatched = false, dmgTaken = 0;
+// drills where the trigger holds a beam
+const runBeam = () => !!run && (run.sc.kind === 'track' || run.sc.kind === 'orbs');
 let pStep = 0, pAirT = 0, pLastVy = 0;
 // touch fire: the beam can latch on with a tap and off with the next tap
 function fireDown() {
   if (S.beamToggle && player.weapon === 'beam' && !run) { beamLatched = !beamLatched; firing = beamLatched; syncFireBtn(); return; }
-  firing = true;
+  firing = true; tapReq = 1;
 }
 function fireUp() {
   if (S.beamToggle && player.weapon === 'beam' && !run) { syncFireBtn(); return; }
@@ -1804,14 +1607,23 @@ function unlatchBeam() { if (beamLatched) { beamLatched = false; firing = false;
 function syncFireBtn() {
   for (const id of ['bFire', 'bFireL']) { const el = document.getElementById(id); if (el) el.classList.toggle('latched', beamLatched); }
 }
+// a tap that starts and ends between two frames still fires
+let tapReq = 0;
 function weaponStep(dt) {
   player.railCd = Math.max(0, player.railCd - dt);
   player.beamCd = Math.max(0, player.beamCd - dt);
   if (run) {
-    if (run.phase !== 'go') return;
-    if (run.sc.kind !== 'track') { if (firing && !tapLatch) { tapLatch = true; scenarioShot(); } if (!firing) tapLatch = false; return; }
+    if (run.phase !== 'go') { tapReq = 0; return; }
+    if (!runBeam() && run.sc.kind !== 'duel') {
+      if ((firing || tapReq) && !tapLatch) { tapLatch = true; eyeRay(); training.shot(_o, _d); }
+      if (!firing) tapLatch = false;
+      tapReq = 0; return;
+    }
+    if (runBeam() && S.trainAutoFire) firing = true;
   }
-  if (!firing || player.hp <= 0) return;
+  const tap = tapReq > 0 && player.weapon === 'rail'; tapReq = 0;
+  if (!firing && !tap) return;
+  if (player.hp <= 0) return;
   eyeRay();
   if (player.weapon === 'beam') {
     while (player.beamCd <= 0) {
@@ -1819,60 +1631,70 @@ function weaponStep(dt) {
       player.beamShots++;
       if (player.beamShots % 4 === 0) emit('shot', { weapon: 'beam' });
       const tw = rayWorld(_o, _d, BEAM_RANGE);
+      if (run && run.sc.kind !== 'duel') {
+        const x = training.beamTick(_o, _d, tw);
+        if (x < tw && run && run.sc.kind === 'track') damageBot(BEAM_DMG, _o.clone().addScaledVector(_d, x), false);
+        continue;
+      }
       const tb = shotTarget(_o, _d, tw);
+      if (run) { run.shots++; if (tb < tw) run.hits++; }
       if (tb < tw) { player.beamHits++; (NET ? NET.damage : damageBot)(BEAM_DMG, _o.clone().addScaledVector(_d, tb), false); }
-      if (run) { run.shots++; if (tb < tw) { run.hits++; run.score += 10; } }
     }
   } else if (player.railCd <= 0) {
     player.railCd = RAIL_CD;
     player.railShots++;
+    if (run) run.shots++;
     const tw = rayWorld(_o, _d, 300);
     const tb = shotTarget(_o, _d, tw);
     const end = _o.clone().addScaledVector(_d, Math.min(tw, tb));
     _m.copy(muzzleLocal); camera.localToWorld(_m);
-    addTrail(_m.clone(), end, FX.railColor);
+    addTrail(_m.clone(), end, FX.railColor, true);
     if (NET) NET.railShot(_m, end);
     sfx.rail();
     emit('shot', { weapon: 'rail' });
     if (tb < tw) {
       player.railHits++;
-      const head = end.y > (NET ? NET.hitBaseY() : bot.pos.y) + 1.42;
+      if (run) run.hits++;
+      const head = end.y > (NET ? NET.hitBaseY() + 1.42 : bot.pos.y + 1.42 * botK());
       if (head) showDamage('HEADSHOT', end.clone().setY(end.y + 0.4), true);
       (NET ? NET.damage : damageBot)(head ? RAIL_DMG + 40 : RAIL_DMG, end, true, { headshot: head });
-    } else emitSparks(end, 10, 3);
+    } else wallSparks(end, 10, 3);
   }
 }
 function updateBeamVisual() {
-  const on = firing && player.weapon === 'beam' && player.hp > 0 && (!run || (run.sc.kind === 'track' && run.phase === 'go'));
+  const on = firing && player.weapon === 'beam' && player.hp > 0 && (!run || run.phase === 'go');
   // "Show my beam" off hides only the visual; sound, sparks and damage stay
   beamMesh.visible = on && S.beamVis !== false;
   if (beamGain) beamGain.gain.setTargetAtTime(on ? 0.05 : 0, actx.currentTime, 0.02);
   if (!on) return;
   eyeRay();
   const tw = rayWorld(_o, _d, BEAM_RANGE);
-  const tb = shotTarget(_o, _d, tw);
+  const tb = (run && run.sc.kind === 'orbs' ? training.rayTargets(_o, _d, tw) : shotTarget(_o, _d, tw));
   const end = _o.clone().addScaledVector(_d, Math.min(tw, tb));
   _m.copy(muzzleLocal); camera.localToWorld(_m);
   const len = _m.distanceTo(end);
   beamMesh.position.copy(_m).lerp(end, 0.5);
   beamMesh.scale.set(0.8 + Math.random() * 0.4, len, 0.8 + Math.random() * 0.4);
   beamMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(_m).normalize());
-  if (tw < BEAM_RANGE && tb >= tw && Math.random() < 0.5) emitSparks(end, 1, 2);
+  if (tw < BEAM_RANGE && tb >= tw && Math.random() < 0.5) wallSparks(end, 1, 2);
 }
 
 function setWeapon(w) {
   if (player.weapon === w) return;
+  if (run && !(run.sc.kind === 'duel' && run.sc.weapon === 'both')) return; // drills choose the weapon
   unlatchBeam();
   player.weapon = w; sfx.swap();
 }
 
 // ------------------------------------------------------------------ input
 const keys = {};
+let jumpBuf = 0; // a tapped jump is remembered for 120 ms, so tapping just before landing works
 let jumpHeld = false, dashReq = false, dashBuf = 0, testMove = { f: 0, s: 0 };
 let lookDX = 0, lookDY = 0; // radians
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
-  if (e.code === 'Space') jumpHeld = true;
+  if (e.code === 'Space') { jumpHeld = true; if (!e.repeat) jumpBuf = 0.12; }
+  if (e.code === 'KeyR' && run && !e.repeat) training.retry();
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') && !e.repeat) dashReq = true;
   if (e.code === 'Digit1' || e.code === 'KeyQ') setWeapon('beam');
   if (e.code === 'Digit2' || e.code === 'KeyE') setWeapon('rail');
@@ -1883,7 +1705,7 @@ addEventListener('wheel', () => { if (state === 'play') setWeapon(player.weapon 
 canvas.addEventListener('mousedown', (e) => {
   if (state !== 'play' || isTouch) return;
   if (!document.pointerLockElement) { canvas.requestPointerLock(); return; }
-  if (e.button === 0) firing = true;
+  if (e.button === 0) { firing = true; tapReq = 1; }
   if (e.button === 2) setWeapon(player.weapon === 'beam' ? 'rail' : 'beam');
 });
 addEventListener('mouseup', (e) => { if (e.button === 0 && !isTouch) firing = false; });
@@ -1913,6 +1735,13 @@ function updateStick() {
   stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
   // 8-way digital stick (full speed, like keys) for proper strafe jumping
   const dead = 14;
+  if (S.stickMode === 'free') {
+    // any direction at full speed; close to straight up / sideways it snaps, so strafe jumps still work
+    const l = Math.hypot(dx, dy);
+    if (l < dead) stickVec.x = stickVec.y = 0;
+    else { const x = dx / l, y = -dy / l; stickVec.x = Math.abs(x) < 0.24 ? 0 : x; stickVec.y = Math.abs(y) < 0.24 ? 0 : y; }
+    return;
+  }
   stickVec.x = dx > dead ? 1 : dx < -dead ? -1 : 0;
   stickVec.y = dy < -dead ? 1 : dy > dead ? -1 : 0;
 }
@@ -1953,8 +1782,9 @@ const LAYOUT_DEFAULT = {
   bBeam: { x: 0.70, y: 0.08, s: 52, on: true },
   bRail: { x: 0.78, y: 0.08, s: 52, on: true },
   bMenu: { x: 0.50, y: 0.07, s: 48, on: true },
+  bRetry: { x: 0.43, y: 0.07, s: 48, on: true },
 };
-const BTN_LABEL = { bFire: 'Fire', bJump: 'Jump', bDash: 'Dash', bSwap: 'Swap weapon', bFireL: 'Left fire', bBeam: 'Beam', bRail: 'Rail', bMenu: 'Menu' };
+const BTN_LABEL = { bFire: 'Fire', bJump: 'Jump', bDash: 'Dash', bSwap: 'Swap weapon', bFireL: 'Left fire', bBeam: 'Beam', bRail: 'Rail', bMenu: 'Menu', bRetry: 'Restart drill (training only)' };
 function layout() {
   const L = JSON.parse(JSON.stringify(LAYOUT_DEFAULT));
   if (S.layout) for (const k in S.layout) if (L[k]) Object.assign(L[k], S.layout[k]);
@@ -2048,12 +1878,13 @@ function holdButton(id, down, up, aims) {
 }
 holdButton('bFire', fireDown, fireUp, () => !!S.fireAim);
 holdButton('bFireL', fireDown, fireUp, () => !!S.fireAim);
-holdButton('bJump', () => { jumpHeld = true; }, () => { jumpHeld = false; }, false);
+holdButton('bJump', () => { jumpHeld = true; jumpBuf = 0.12; }, () => { jumpHeld = false; }, false);
 holdButton('bDash', () => { dashReq = true; }, null, false);
 holdButton('bSwap', () => setWeapon(player.weapon === 'beam' ? 'rail' : 'beam'), null, false);
 holdButton('bBeam', () => setWeapon('beam'), null, false);
 holdButton('bRail', () => setWeapon('rail'), null, false);
 holdButton('bMenu', () => openMenu(), null, false);
+holdButton('bRetry', () => { if (run) training.retry(); }, null, false);
 document.getElementById('editCtl').addEventListener('click', enterEdit);
 addEventListener('resize', applyLayout);
 applyLayout();
@@ -2097,252 +1928,99 @@ function takeGyro() {
 }
 
 // ------------------------------------------------------------------ training scenarios
-// Aimyard's own drill set. Scores are saved per scenario with a run history.
-const SCENARIOS = {
-  wall:   { name: 'Wall Flicks', desc: 'Three targets on the wall. Pop one and a new one appears.', time: 60, kind: 'targets', count: 3, radius: 0.42, spread: 1, lock: true, higher: true, unit: 'pts' },
-  pin:    { name: 'Pinpoint', desc: 'One tiny target at a time, spread wide. Precision over speed.', time: 60, kind: 'targets', count: 1, radius: 0.2, spread: 1.5, lock: true, higher: true, unit: 'pts' },
-  drift:  { name: 'Drifters', desc: 'Targets slide across the wall. Flick, then correct.', time: 60, kind: 'targets', count: 2, radius: 0.38, spread: 1.1, lock: true, moving: true, higher: true, unit: 'pts' },
-  strafe: { name: 'Strafe Track', desc: 'Keep the beam on a strafing bot. You score while you are on target.', time: 45, kind: 'track', air: false, higher: true, unit: 'pts' },
-  air:    { name: 'Air Track', desc: 'Track a bot that never stops bunny-hopping.', time: 45, kind: 'track', air: true, higher: true, unit: 'pts' },
-  reflex: { name: 'Reflex', desc: 'Shoot the moment the target turns green. 10 rounds, average time.', rounds: 10, kind: 'reflex', lock: true, higher: false, unit: 'ms' },
-};
+// Scenario data lives in scenarios.js, the engine in training.js.
 let run = null;
-const targets = [];
-const targetGeo = new THREE.SphereGeometry(1, 22, 16);
 const STATS = JSON.parse(localStorage.getItem('aimyard.stats') || '{}');
 const saveStats = () => localStorage.setItem('aimyard.stats', JSON.stringify(STATS));
-const runEls = {
-  time: document.getElementById('runTime'), score: document.getElementById('runScore'), name: document.getElementById('runName'),
-  count: document.getElementById('countdown'), msg: document.getElementById('reflexMsg'), results: document.getElementById('results'),
-};
-
-function tgtMaterial(color) {
-  return new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.55 });
-}
-function clearTargets() {
-  for (const t of targets) { scene.remove(t.m); t.m.material.dispose(); }
-  targets.length = 0;
-}
-function randomTargetPos(sc) {
-  for (let tries = 0; tries < 40; tries++) {
-    const x = (Math.random() * 2 - 1) * 6.5 * sc.spread;
-    const y = EYE + (Math.random() * 2 - 1) * 2.4 * Math.min(1.25, sc.spread);
-    const z = -10 + (Math.random() - 0.5) * 1.5;
-    const p = new THREE.Vector3(x, Math.max(0.6, y), z);
-    if (targets.every((t) => t.m.position.distanceTo(p) > sc.radius * 4)) return p;
-  }
-  return new THREE.Vector3(0, EYE, -10);
-}
-function spawnTarget(sc, pos, color) {
-  const m = new THREE.Mesh(targetGeo, tgtMaterial(color || S.tgtColor));
-  m.scale.setScalar(sc.radius || 0.5);
-  m.position.copy(pos || randomTargetPos(sc));
-  scene.add(m);
-  const t = { m, r: sc.radius || 0.5, born: run ? run.elapsed : 0, vx: 0 };
-  if (sc.moving) t.vx = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2.2);
-  targets.push(t);
-  return t;
-}
-function raySphere(o, d, c, r) {
-  const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
-  const b = ox * d.x + oy * d.y + oz * d.z, cc = ox * ox + oy * oy + oz * oz - r * r;
-  const disc = b * b - cc;
-  if (disc < 0) return Infinity;
-  const t = -b - Math.sqrt(disc);
-  return t >= 0 ? t : Infinity;
-}
-
-function scenarioShot() {
-  eyeRay();
-  run.shots++;
-  _m.copy(muzzleLocal); camera.localToWorld(_m);
-  let best = null, bt = rayWorld(_o, _d, 200);
-  for (const t of targets) { const tt = raySphere(_o, _d, t.m.position, t.r); if (tt < bt) { bt = tt; best = t; } }
-  const end = _o.clone().addScaledVector(_d, bt);
-  addTrail(_m.clone(), end, FX.railColor);
-  blip(900, 0.05, 'square', 0.05, 0.5);
-  emit('shot', { weapon: 'rail', scenario: true });
-  if (!best) { emitSparks(end, 6, 2); if (run.sc.kind === 'reflex' && run.rPhase === 'go') run.misses++; return; }
-
-  if (run.sc.kind === 'reflex') {
-    if (run.rPhase === 'wait') {
-      run.early++; runEls.msg.textContent = 'Too early!'; nextReflexRound(false);
-      return;
-    }
-    const ms = Math.round(performance.now() - run.goAt);
-    run.reacts.push(ms); run.hits++;
-    runEls.msg.textContent = ms + ' ms';
-    sfx.hit(80); emitSparks(best.m.position, 20, 5); hitmarkT = 0.08;
-    nextReflexRound(true);
-    return;
-  }
-  // target drills
-  run.hits++;
-  const life = run.elapsed - best.born;
-  run.killTimes.push(life);
-  const speedBonus = Math.max(0, Math.round(60 * (1 - Math.min(1, life / 1.5))));
-  run.score += 100 + speedBonus;
-  sfx.hit(10); hitmarkT = 0.08;
-  emit('hit', { weapon: 'rail', dmg: 0, headshot: false, point: best.m.position, distance: _o.distanceTo(best.m.position), scenario: true });
-  emitSparks(best.m.position, 14, 4);
-  showDamage('+' + (100 + speedBonus), best.m.position, false);
-  scene.remove(best.m); best.m.material.dispose();
-  targets.splice(targets.indexOf(best), 1);
-  spawnTarget(run.sc);
-}
-
-function nextReflexRound(advance) {
-  clearTargets();
-  if (advance) run.round++;
-  if (run.round >= run.sc.rounds) { finishRun(); return; }
-  run.rPhase = 'wait';
-  run.goIn = 1.0 + Math.random() * 2.2;
-  const sc = { radius: 0.55, spread: 0.6 };
-  run.rTarget = spawnTarget(sc, randomTargetPos(sc), '#6b7079');
-}
-
-function startScenario(id) {
-  if (NET) NET.leave(); // training is offline: leave the online match first
-  const sc = SCENARIOS[id];
-  audioInit();
-  results(false);
-  clearTargets();
-  if (loadedMap !== 'room') { buildMap('room'); loadedMap = 'room'; }
-  player.pos.set(0, 0.01, 6); player.vel.set(0, 0, 0); player.yaw = 0; player.pitch = 0; player.hp = MAXHP;
-  run = { id, sc, phase: 'count', count: 3, elapsed: 0, left: sc.time || 0, score: 0, hits: 0, shots: 0,
-    killTimes: [], reacts: [], early: 0, misses: 0, round: 0, rPhase: 'wait', goIn: 0, goAt: 0 };
-  if (sc.kind === 'track') {
-    player.weapon = 'beam';
-    bot.alive = true; bot.model.g.visible = true; bot.hp = MAXHP;
-    bot.pos.set((Math.random() - 0.5) * 6, 0.01, -5); bot.vel.set(0, 0, 0);
-  } else {
-    player.weapon = 'rail';
-    bot.alive = false; bot.model.g.visible = false; bot.model.dead = -1; bot.respawn = 1e9;
-  }
-  runEls.name.textContent = sc.name;
-  runEls.msg.textContent = '';
-  hudEl.classList.add('training');
-  enterPlay();
-}
-
-function updateRun(dt) {
-  if (!run) return;
-  const sc = run.sc;
-  if (run.phase === 'count') {
-    run.count -= dt;
-    runEls.count.textContent = run.count > 0 ? Math.ceil(run.count) : '';
-    if (run.count <= 0) {
-      run.phase = 'go';
-      blip(1200, 0.15, 'triangle', 0.15);
-      if (sc.kind === 'targets') for (let i = 0; i < sc.count; i++) spawnTarget(sc);
-      if (sc.kind === 'reflex') nextReflexRound(false);
-    } else if (Math.ceil(run.count) !== Math.ceil(run.count + dt)) blip(700, 0.1, 'triangle', 0.12);
-    runEls.time.textContent = sc.kind === 'reflex' ? '0/' + sc.rounds : (sc.time).toFixed(1);
-    runEls.score.textContent = '0';
-    return;
-  }
-  run.elapsed += dt;
-  if (sc.kind === 'reflex') {
-    if (run.rPhase === 'wait') {
-      run.goIn -= dt;
-      if (run.goIn <= 0 && run.rTarget) {
-        run.rPhase = 'go'; run.goAt = performance.now();
-        run.rTarget.m.material.color.set('#00ff9c'); run.rTarget.m.material.emissive.set('#00ff9c');
-      }
-    }
-    runEls.time.textContent = run.round + '/' + sc.rounds;
-    const avg = run.reacts.length ? Math.round(run.reacts.reduce((a, b) => a + b, 0) / run.reacts.length) : 0;
-    runEls.score.textContent = avg ? avg + ' ms' : '--';
-    return;
-  }
-  if (sc.moving) for (const t of targets) {
-    t.m.position.x += t.vx * dt;
-    if (Math.abs(t.m.position.x) > 7.5 * sc.spread) { t.vx = -t.vx; t.m.position.x = Math.sign(t.m.position.x) * 7.5 * sc.spread; }
-  }
-  run.left = Math.max(0, sc.time - run.elapsed);
-  runEls.time.textContent = run.left.toFixed(1);
-  runEls.score.textContent = run.score;
-  if (run.left <= 0) finishRun();
-}
-
-function finishRun() {
-  const sc = run.sc, id = run.id;
-  firing = false;
-  let score = run.score, stats = [];
-  const acc = run.shots ? Math.round(run.hits / run.shots * 100) : 0;
-  if (sc.kind === 'reflex') {
-    const avg = run.reacts.length ? Math.round(run.reacts.reduce((a, b) => a + b, 0) / run.reacts.length) : 9999;
-    score = avg + run.early * 100; // a false start costs 100 ms
-    stats = [['Fastest', (run.reacts.length ? Math.min(...run.reacts) : '--') + ' ms'], ['Average', avg + ' ms'], ['False starts', run.early]];
-  } else if (sc.kind === 'track') {
-    score = Math.round(score * (0.5 + acc / 200));
-    stats = [['On target', acc + '%'], ['Beam hits', run.hits], ['Time', sc.time + ' s']];
-  } else {
-    const kt = run.killTimes.length ? run.killTimes.reduce((a, b) => a + b, 0) / run.killTimes.length : 0;
-    score = Math.round(score * (0.6 + 0.4 * acc / 100));
-    stats = [['Hits', run.hits], ['Accuracy', acc + '%'], ['Avg time to hit', kt ? Math.round(kt * 1000) + ' ms' : '--']];
-  }
-  const st = STATS[id] || (STATS[id] = { best: null, runs: [] });
-  const isBest = st.best === null || (sc.higher ? score > st.best : score < st.best);
-  if (isBest) st.best = score;
-  st.runs.push({ s: score, a: acc, d: Date.now() });
-  if (st.runs.length > 30) st.runs.shift();
-  saveStats();
-  clearTargets();
-  run.phase = 'done';
-  emit('scenarioDone', { id, name: sc.name, score, isBest, acc, higherIsBetter: sc.higher, unit: sc.unit });
-  showResults(id, score, isBest, stats);
-}
-
-function showResults(id, score, isBest, stats) {
-  const sc = SCENARIOS[id], st = STATS[id];
-  document.getElementById('resName').textContent = sc.name;
-  document.getElementById('resScore').textContent = score + (sc.unit === 'ms' ? ' ms' : '');
-  document.getElementById('resBest').textContent = isBest ? 'NEW PERSONAL BEST' : 'Best: ' + st.best + (sc.unit === 'ms' ? ' ms' : '');
-  document.getElementById('resStats').innerHTML = stats.map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('');
-  const hist = st.runs.slice(-12), vals = hist.map((r) => r.s);
-  const max = Math.max(...vals), min = Math.min(...vals);
-  document.getElementById('resHist').innerHTML = hist.map((r, i) => {
-    // for "lower is better" scores, taller bar = better
-    const f = max === min ? 1 : sc.higher ? (r.s - min) / (max - min) : (max - r.s) / (max - min);
-    return `<i class="${i === hist.length - 1 ? 'cur' : ''}" style="height:${10 + f * 90}%"></i>`;
-  }).join('');
-  state = 'results';
-  if (document.pointerLockElement) document.exitPointerLock();
-  touchEl.classList.add('hidden');
-  results(true);
-  renderScenarioList();
-}
-function results(show) { runEls.results.classList.toggle('hidden', !show); }
-document.getElementById('resRetry').addEventListener('click', () => startScenario(run ? run.id : 'wall'));
+const training = createTraining({
+  THREE, S, scene, player, bot, ai, STATS, saveStats, C: { EYE, PH, MAXHP }, emit, sfx, blip,
+  setRun: (r) => { run = r; }, rayWorld, botHit, showDamage, wallSparks, hitSparks,
+  popSparks: (p) => killSparks(p, 16, 4.5), hitMark: () => { hitmarkT = 0.08; },
+  botFlinch: (head) => { if (bot.model) { bot.model.flinch = 1; bot.model.flinchHead = head; } },
+  // is a sphere inside a wall?
+  buried: (p, r) => boxes.some((b) => p.x + r > b.a[0] && p.x - r < b.b[0] && p.y + r > b.a[1] && p.y - r < b.b[1] && p.z + r > b.a[2] && p.z - r < b.b[2]),
+  shotFx: (end) => {
+    _m.copy(muzzleLocal); camera.localToWorld(_m); addTrail(_m.clone(), end, FX.railColor, true);
+    blip(900, 0.05, 'square', 0.05, 0.5); emit('shot', { weapon: 'rail', scenario: true });
+  },
+  audioInit, leaveNet: () => { if (NET) NET.leave(); }, // training is offline: leave the online match first
+  loadMap: (id) => { if (loadedMap !== id) { buildMap(id); loadedMap = id; } },
+  botActive: (on) => {
+    bot.alive = on; bot.model.g.visible = on; bot.hp = MAXHP; bot.model.dead = -1; bot.charge = 0; bot.beamOn = false; if (!on) bot.respawn = 1e9;
+  },
+  enterTraining: (sc) => {
+    deathT = 0; document.getElementById('deathOv').classList.remove('on'); hudEl.classList.remove('dead');
+    const duel = sc.kind === 'duel';
+    hudEl.classList.add('training'); hudEl.classList.toggle('duel', duel);
+    touchEl.classList.add('training'); touchEl.classList.toggle('still', !!sc.lock); touchEl.classList.toggle('oneGun', !(duel && sc.weapon === 'both'));
+    firing = false; tapReq = 0; tapLatch = false; beamLatched = false; syncFireBtn();
+    enterPlay();
+  },
+  leaveTraining: () => {
+    hudEl.classList.remove('training', 'duel'); touchEl.classList.remove('training', 'still', 'oneGun');
+    bot.alive = true; bot.respawn = 0; bot.model.g.visible = true;
+  },
+  stopFiring: () => { firing = false; if (beamGain && actx) beamGain.gain.value = 0; },
+  setState: (v) => { state = v; if (document.pointerLockElement) document.exitPointerLock(); touchEl.classList.add('hidden'); },
+  openMenu: () => openMenu(), toast: (h, k) => toast(h, k), copyText: (t, m) => copyText(t, m), askText: (t, f) => askText(t, f),
+});
+const SCENARIOS = training.SCENARIOS, startScenario = training.start, renderScenarioList = training.renderList;
+const updateRun = training.update, endRun = training.end;
+const results = (on) => { if (!on) training.hideResults(); };
+document.getElementById('resRetry').addEventListener('click', () => { if (run) training.retry(); else { results(false); startGame(); } });
 document.getElementById('resMenu').addEventListener('click', () => { results(false); endRun(); openMenu(); });
-function endRun() {
-  if (!run) return;
-  emit('runEnd', { id: run.id });
-  run = null; clearTargets(); hudEl.classList.remove('training');
-  runEls.count.textContent = ''; runEls.msg.textContent = '';
-  bot.alive = true; bot.respawn = 0; bot.model.g.visible = true;
+
+// ------------------------------------------------------------------ duel match limits
+const MATCH = { endless: {}, f10: { frags: 10 }, f25: { frags: 25 }, t3: { secs: 180 }, t5: { secs: 300 } };
+let match = { mode: 'endless', t: 0, over: false };
+function resetMatch() {
+  match = { mode: MATCH[S.matchMode] ? S.matchMode : 'endless', t: 0, over: false };
+  player.kills = player.deaths = player.beamShots = player.beamHits = player.railShots = player.railHits = 0; dmgTaken = 0;
+  ai.resetAdapt();
+}
+function matchCheck(force) {
+  if (NET || run || match.over) return;
+  const L = MATCH[match.mode], k = player.kills, d = player.deaths;
+  if (!force && !(L.frags && (k >= L.frags || d >= L.frags))) return;
+  match.over = true;
+  const pc = (a, b) => (b ? Math.round(a / b * 100) : 0) + '%', t = Math.round(match.t);
+  setTimeout(() => {
+    if (state !== 'play' || run || NET) return;
+    firing = false; if (beamGain && actx) beamGain.gain.value = 0;
+    training.matchResults((MAP_INFO[loadedMap] || {}).name || 'Duel', `${k} : ${d}`, k > d ? 'YOU WIN' : k < d ? 'THE BOT WINS' : 'DRAW',
+      [['Beam', pc(player.beamHits, player.beamShots)], ['Rail', pc(player.railHits, player.railShots)], ['Damage taken', Math.round(dmgTaken)], ['Time', Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0')]],
+      k > d + 4 ? 'Comfortable win. Raise the bot skill or try adaptive difficulty.' : k < d - 4 ? 'Tough one. Drop the skill by one and work on Beam Duel in training.' : 'Close match. That is where you improve fastest.');
+  }, 900);
 }
 
-function renderScenarioList() {
-  const el = document.getElementById('scenList');
-  el.innerHTML = '';
-  for (const id in SCENARIOS) {
-    const sc = SCENARIOS[id], st = STATS[id];
-    const card = document.createElement('div');
-    card.className = 'scen';
-    const hist = st ? st.runs.slice(-10) : [];
-    const vals = hist.map((r) => r.s), max = Math.max(...vals, 1), min = Math.min(...vals, 0);
-    const spark = hist.map((r) => {
-      const f = max === min ? 1 : sc.higher ? (r.s - min) / (max - min) : (max - r.s) / (max - min);
-      return `<i style="height:${10 + f * 90}%"></i>`;
-    }).join('');
-    card.innerHTML = `<h3>${sc.name}</h3><p>${sc.desc}</p>
-      <div class="best">${st && st.best !== null ? 'Best ' + st.best + (sc.unit === 'ms' ? ' ms' : '') + ' &middot; ' + st.runs.length + ' runs' : 'No runs yet'}</div>
-      <div class="spark">${spark}</div><button>START</button>`;
-    card.querySelector('button').addEventListener('click', () => startScenario(id));
-    el.appendChild(card);
-  }
+// ------------------------------------------------------------------ text helpers (work inside the Android app too)
+async function copyText(text, ok) {
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch (e) { /* fall back to a visible box */ }
+  if (done) toast(ok, 'gold'); else askText('Select all and copy this code', null, text);
+}
+function askText(title, fn, value = '') {
+  const o = document.createElement('div'); o.className = 'ask';
+  o.innerHTML = '<div><b></b><textarea spellcheck="false"></textarea><div class="row"><button class="go">OK</button><button class="no">CANCEL</button></div></div>';
+  const ta = o.querySelector('textarea'); o.querySelector('b').textContent = title; ta.value = value;
+  for (const k of ['keydown', 'keyup']) ta.addEventListener(k, (e) => e.stopPropagation());
+  o.querySelector('.go').addEventListener('click', () => { o.remove(); if (fn && ta.value.trim()) fn(ta.value.trim()); });
+  o.querySelector('.no').addEventListener('click', () => o.remove());
+  document.body.appendChild(o); ta.focus(); if (value) { ta.select(); try { if (document.execCommand('copy')) toast('Copied', 'gold'); } catch (e) { /* manual copy */ } }
+}
+// ---- backup code: settings, touch layout, crosshairs, scores, career and custom drills
+function exportConfig() {
+  const o = {}; for (const k of BACKUP_KEYS) { const v = localStorage.getItem(k); if (v) o[k] = v; }
+  return 'AYCFG1-' + btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, '');
+}
+function importConfig(text) {
+  try {
+    const m = /^AYCFG1-([A-Za-z0-9+/]+)$/.exec(String(text).replace(/\s+/g, '')), o = JSON.parse(decodeURIComponent(escape(atob(m[1])))), out = {};
+    for (const k of BACKUP_KEYS) if (typeof o[k] === 'string') { const v = JSON.parse(o[k]); if (!v || typeof v !== 'object') throw new Error('bad ' + k); out[k] = o[k]; }
+    if (!Object.keys(out).length) throw new Error('empty');
+    localStorage.setItem('aimyard.import', JSON.stringify(out));
+    location.reload(); return true;
+  } catch (e) { toast('That is not a valid backup code. Nothing was changed.'); return false; }
 }
 
 // ------------------------------------------------------------------ menu / state
@@ -2350,12 +2028,12 @@ let state = 'menu';
 const menuEl = document.getElementById('menu'), hudEl = document.getElementById('hud');
 function openMenu() {
   if (editing) { editing = false; touchEl.classList.remove('editing'); }
-  if (run && run.phase !== 'done') { endRun(); loadedMap = 'room'; }
-  state = 'menu'; firing = false; beamLatched = false; syncFireBtn(); jumpHeld = false; stick = null; updateStick(); lookPointers.clear();
+  if (run) { endRun(); results(false); }
+  state = 'menu'; tapReq = 0; firing = false; beamLatched = false; syncFireBtn(); jumpHeld = false; stick = null; updateStick(); lookPointers.clear();
   menuEl.classList.remove('hidden'); hudEl.classList.add('hidden'); touchEl.classList.add('hidden');
   if (document.pointerLockElement) document.exitPointerLock();
   if (beamGain && actx) beamGain.gain.value = 0;
-  document.getElementById('play').textContent = loadedMap === S.map ? 'RESUME' : 'PLAY';
+  document.getElementById('play').textContent = loadedMap === S.map && !match.over && match.mode === S.matchMode ? 'RESUME' : 'PLAY';
   renderScenarioList();
   emit('menuOpen');
 }
@@ -2364,15 +2042,15 @@ function startGame() {
   audioInit();
   if (NET) { enterPlay(); return; } // online: resume the match
   endRun(); results(false);
-  if (loadedMap !== S.map) {
-    buildMap(S.map); loadedMap = S.map;
-    player.kills = player.deaths = player.beamShots = player.beamHits = player.railShots = player.railHits = 0;
+  if (loadedMap !== S.map || match.over || match.mode !== S.matchMode) {
+    if (loadedMap !== S.map) { buildMap(S.map); loadedMap = S.map; }
+    resetMatch();
     spawnPlayer(); spawnBot();
   }
   enterPlay();
 }
 function enterPlay() {
-  player.air = NET ? NET.rules.air !== false : S.air;
+  player.air = NET ? NET.rules.air !== false : S.air !== false;
   refreshHitbox();
   resize();
   state = 'play';
@@ -2406,7 +2084,7 @@ function renderMapList() {
       S.map = id; saveSettings();
       row.querySelectorAll('.map').forEach((x) => x.classList.toggle('sel', x === b));
       document.getElementById('mapDesc').textContent = info.desc || '';
-      document.getElementById('play').textContent = loadedMap === S.map ? 'RESUME' : 'PLAY';
+      document.getElementById('play').textContent = loadedMap === S.map && !match.over && match.mode === S.matchMode ? 'RESUME' : 'PLAY';
     });
     if (info.mode === 'rooftop') b.classList.add('roof');
     row.appendChild(b);
@@ -2459,6 +2137,28 @@ bindSetting('sRegen', 'regen', 'bool');
 bindSetting('sRegenDelay', 'regenDelay', 'num');
 bindSetting('sRegenRate', 'regenRate', 'num');
 bindSetting('sPickups', 'pickups', 'bool');
+// ---- 3.0 settings
+const playLabel = () => { document.getElementById('play').textContent = loadedMap === S.map && !match.over && match.mode === S.matchMode ? 'RESUME' : 'PLAY'; };
+const applyUi = () => document.documentElement.style.setProperty('--ui', Math.max(0.8, Math.min(1.6, +S.uiScale || 1)));
+applyUi();
+for (const [id, key, kind, fn] of [
+  ['sViewZoom', 'viewZoom', 'num', () => resize()], ['sBotScale', 'botScale', 'num'],
+  ['sHitCircle', 'hitCircle', 'bool'], ['sHitX', 'hitX', 'bool'], ['sWallFx', 'wallFx', 'bool'], ['sHitFx', 'hitFx', 'bool'], ['sKillFx', 'killFx', 'bool'], ['sDmgNums', 'dmgNums', 'bool'],
+  ['sRailVis', 'railVis', 'bool'], ['sEnemyRailVis', 'enemyRailVis', 'bool'],
+  ['sMoveStyle', 'moveStyle', 'str'], ['sStickMode', 'stickMode', 'str'], ['sCamSmooth', 'camSmooth', 'bool'], ['sTilt', 'strafeTilt', 'num'], ['sSpeedo', 'speedo', 'bool'],
+  ['sBotStyle', 'botStyle', 'str'], ['sBotJump', 'botJump', 'num'], ['sBotRail', 'botRail', 'num'], ['sBotTell', 'botRailTell', 'bool'], ['sBotRetreat', 'botRetreat', 'str'], ['sBotDash', 'botDash', 'bool'], ['sBotAdapt', 'botAdapt', 'bool'],
+  ['sMatch', 'matchMode', 'str', () => playLabel()], ['sKillSnd', 'killSnd', 'str', () => { if (actx) sfx.frag(); }],
+  ['sTrainAuto', 'trainAutoFire', 'bool'], ['sTrainCount', 'trainCount', 'num'], ['sTrainPace', 'trainPace', 'bool'],
+  ['sRoomTheme', 'roomTheme', 'str', () => { if (loadedMap === 'room' || loadedMap === 'pit') loadedMap = null; }],
+]) bindSetting(id, key, kind, fn);
+// the interface scale applies on release: scaling the slider while it is dragged would make it jump
+bindSetting('sUiScale', 'uiScale', 'num'); document.getElementById('sUiScale').addEventListener('change', applyUi);
+document.getElementById('cfgCopy').addEventListener('click', () => copyText(exportConfig(), 'Backup code copied. Keep it somewhere safe.'));
+document.getElementById('cfgPaste').addEventListener('click', () => askText('Paste a backup code. This replaces your current settings and scores.', importConfig));
+document.querySelectorAll('#setNav button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#setNav button').forEach((x) => x.classList.toggle('sel', x === b));
+  document.querySelectorAll('#tSet .sg').forEach((g) => g.classList.toggle('hidden', g.dataset.g !== b.dataset.g));
+}));
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('sel', x === b));
   document.querySelectorAll('.tabpage').forEach((pg) => pg.classList.toggle('hidden', pg.id !== b.dataset.tab));
@@ -2528,15 +2228,18 @@ function worldStep(dt) {
 }
 
 // ------------------------------------------------------------------ loop
+const hitXEl = document.getElementById('hitx'), speedEl = document.getElementById('speedo'), matchEl = document.getElementById('matchInfo');
 const dashBtn = document.getElementById('bDash'); let dashBtnRdy = true;
 on('dash', (d) => { if (d.who === 'player') { sfx.dash(); fovKick = 1; } });
 let lastT = performance.now(), acc = 0, fpsT = 0, fpsN = 0, measuredFps = 0;
-let wasOnGround = true;
+let wasOnGround = true, camOff = 0, camTilt = 0, speedT = 0;
 // one fixed physics step (125 Hz). Rendering rate never changes the simulation.
 function simTick(fwd, side, locked) {
   player.prev.copy(player.pos); bot.prev.copy(bot.pos);
   if (dashReq) { dashBuf = 0.1; dashReq = false; } // a press is remembered for 100 ms
-  physicsStep(player, fwd, side, player.yaw, jumpHeld && !locked, TICK, dashBuf > 0 && !locked ? lookDash() : false);
+  const wasUp = player.vel.y;
+  physicsStep(player, fwd, side, player.yaw, (jumpHeld || jumpBuf > 0) && !locked, TICK, dashBuf > 0 && !locked ? lookDash() : false);
+  jumpBuf = player.vel.y > wasUp + 4 ? 0 : Math.max(0, jumpBuf - TICK);
   dashBuf = player.dashCd === DASH_CD ? 0 : Math.max(0, dashBuf - TICK);
   if (player.pos.y < killY) playerFell();
   recordPlayer();
@@ -2546,7 +2249,7 @@ function simTick(fwd, side, locked) {
     if (bot.pos.y < killY) botFell();
   }
   weaponStep(TICK);
-  if (!run) worldStep(TICK);
+  if (!run) { worldStep(TICK); if (!NET && !match.over) { match.t += TICK; const L = MATCH[match.mode]; if (L.secs && match.t >= L.secs) matchCheck(true); } }
 }
 function playerFell() {
   if (run) { spawnPlayer(); return; }
@@ -2671,17 +2374,23 @@ function frame(now) {
     camera.fov = baseFov * (1 + 0.13 * k); camera.updateProjectionMatrix();
   }
   // camera
-  camera.position.set(player.rpos.x, player.rpos.y + EYE, player.rpos.z);
+  camOff = S.camSmooth === false ? 0 : Math.min(0.9, camOff + stepUp) * Math.exp(-dt * 13); stepUp = 0;
+  camera.position.set(player.rpos.x, player.rpos.y + EYE - camOff, player.rpos.z);
   if (deathT > 0) {
     const e = 1 - Math.pow(1 - Math.min(1, (DEATH_TIME - deathT) / 0.55), 3);
     camera.position.y -= 1.15 * e;
     camera.rotation.set(player.pitch * (1 - e) + 0.35 * e, player.yaw, 0.6 * e);
-  } else camera.rotation.set(player.pitch, player.yaw, 0);
+  } else {
+    const lat = S.strafeTilt > 0 ? (player.vel.x * Math.cos(player.yaw) - player.vel.z * Math.sin(player.yaw)) / MAXSPEED : 0;
+    camTilt += (-Math.max(-1.3, Math.min(1.3, lat)) * S.strafeTilt * Math.PI / 180 - camTilt) * Math.min(1, dt * 9);
+    camera.rotation.set(player.pitch, player.yaw, camTilt);
+  }
   vm.visible = deathT <= 0;
   ctx.viewmodel.update(dt, now);
 
   if (bot.model) updateBotModel(dt);
   updateBotBeam();
+  updateTell();
   updateBeamVisual();
   updateSparks(dt);
   for (let i = trails.length - 1; i >= 0; i--) {
@@ -2705,8 +2414,15 @@ function frame(now) {
     hud.wBeam.classList.toggle('on', player.weapon === 'beam');
     hud.wRail.classList.toggle('on', player.weapon === 'rail');
     hud.railcd.style.width = (player.weapon === 'rail' ? (1 - player.railCd / RAIL_CD) * 100 : 0) + '%';
-    hitmarkT -= dt;
-    hud.hitmark.classList.toggle('on', hitmarkT > 0);
+    hud.hitmark.classList.toggle('on', hitmarkT > 0 && S.hitCircle !== false);
+    hitXEl.classList.toggle('on', hitmarkT > 0 && !!S.hitX);
+    hitmarkT -= dt; // after drawing: every hit shows for at least one frame
+    if ((speedT -= dt) <= 0) {
+      speedT = 0.08;
+      speedEl.textContent = S.speedo ? Math.round(Math.hypot(player.vel.x, player.vel.z) * 32) + ' u/s' : '';
+      const L = MATCH[match.mode], left = L.secs ? Math.max(0, L.secs - match.t) : 0;
+      matchEl.textContent = NET || run ? '' : L.secs ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') : L.frags ? 'first to ' + L.frags : '';
+    }
     // damage direction: an arc around the crosshair pointing at the attacker
     dmgDirT = Math.max(0, dmgDirT - dt);
     const dOn = dmgDirT > 0 && S.dmgDir !== false && !run;
@@ -2798,7 +2514,7 @@ const ctx = {
   sfx, blip, audio: () => actx,
   unlockables: [],
   progress: null,
-  stats: STATS,
+  stats: STATS, scenarios: SCENARIOS,
 };
 window.__aimyardCtx = ctx;
 for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet]]) {
@@ -2823,16 +2539,18 @@ window.__aimyard = {
   scene, camera, THREE, getCtx: () => ctx, getWorld: () => worldGroup, getLights: () => ({ hemi, sun }), MAP_INFO, mapIds: () => Object.keys(MAPS), buildMap, getMapFogLive: () => scene.fog,
   setMove: (f, s) => { testMove.f = f; testMove.s = s; }, dash: () => { dashReq = true; },
   // run n physics ticks synchronously with the current inputs (for traversal tests)
+  fx: () => ({ sparks: sparkIdx, trails: trails.length }), gridOf: () => ai.getGrid(),
   freezeBot: (v) => { freezeBot = !!v; },
   spin: (r) => { testSpin = +r || 0; },
   simStep: (n, withBot = false) => {
     for (let i = 0; i < n; i++) {
       player.prev.copy(player.pos);
       physicsStep(player, Math.max(-1, Math.min(1, testMove.f)), Math.max(-1, Math.min(1, testMove.s)), player.yaw, jumpHeld, TICK, dashReq ? lookDash() : false);
-      dashReq = false;
+      dashReq = false; recordPlayer();
       if (withBot) { bot.prev.copy(bot.pos); botThink(TICK); if (bot.pos.y < killY) botFell(); }
+      if (deathT > 0) { deathT -= TICK; if (deathT <= 0) spawnPlayer(); }
       worldStep(TICK);
     }
   },
   getKillY: () => killY, getNav: () => nav, getBoxes: () => boxes, getFps: () => measuredFps, getDynScale: () => dynScale, renderCount: () => renderCount,
-  getNet: () => NET, getSpawns: () => spawns, getPads: () => pads, getPickups: () => pickups, player, bot, S, startGame, openMenu, enterEdit, exitEdit, startScenario, targets, getRun: () => run, STATS, setWeapon, setFiring: (v) => { firing = v; }, setJump: (v) => { jumpHeld = v; } };
+  getNet: () => NET, getSpawns: () => spawns, getPads: () => pads, getPickups: () => pickups, player, bot, S, startGame, openMenu, enterEdit, exitEdit, startScenario, targets: training.targets, training, ai, exportConfig, importConfig, simFull: (n) => { for (let i = 0; i < n && state === 'play'; i++) { updateRun(TICK); if (state === 'play') simTick(testMove.f, testMove.s, run && run.sc.lock); } }, getRun: () => run, STATS, setWeapon, setFiring: (v) => { firing = v; }, setJump: (v) => { jumpHeld = v; } };

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Aimyard</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,6 +14,9 @@
 <div id="hud" class="hidden">
   <div id="crosshair"></div>
   <div id="hitmark"></div>
+  <div id="hitx"></div>
+  <div id="speedo"></div>
+  <div id="matchInfo"></div>
   <div id="fps">0 fps</div>
   <div id="acc">
     <div><span id="accBeam">0%</span><small>beam</small></div>
@@ -28,7 +32,7 @@
   <div id="dmgDir"><i></i></div>
   <div id="deathOv"><b id="deathMsg">FRAGGED</b><small>respawning</small></div>
   <div id="spawnFade"></div>
-  <div id="runbar"><span id="runTime">60.0</span><span id="runScore">0</span><small id="runName"></small></div>
+  <div id="runbar"><span id="runTime">60.0</span><span id="runScore">0</span><em id="runAcc"></em><em id="runPace"></em><small id="runName"></small></div>
   <div id="countdown"></div>
   <div id="reflexMsg"></div>
 </div>
@@ -36,12 +40,22 @@
 <!-- results -->
 <div id="results" class="hidden">
   <div class="panel">
-    <p class="sub" id="resName"></p>
-    <div id="resScore">0</div>
-    <div id="resBest"></div>
-    <div id="resStats"></div>
-    <div id="resHist"></div>
-    <div class="row"><button id="resRetry" class="big half">RETRY</button><button id="resMenu" class="big half alt">MENU</button></div>
+    <div class="resGrid">
+      <div class="resL">
+        <p class="sub" id="resName"></p>
+        <div id="resScore">0</div>
+        <div id="resBest"></div>
+        <div id="resRank"></div>
+        <div id="resStats"></div>
+        <p id="resTip"></p>
+      </div>
+      <div class="resR">
+        <div class="resBox" id="resScatBox"><small>Aim error <span id="resScatT"></span></small><canvas id="resScat"></canvas></div>
+        <div class="resBox" id="resPaceBox"><small id="resPaceT"></small><canvas id="resPace"></canvas></div>
+        <div class="resBox"><div id="resHist"></div><small id="resHistT"></small></div>
+      </div>
+    </div>
+    <div class="row"><button id="resNext" class="big half hidden">NEXT</button><button id="resRetry" class="big half">RETRY</button><button id="resMenu" class="big half alt">MENU</button></div>
   </div>
 </div>
 
@@ -56,6 +70,7 @@
   <div class="tbtn" id="bBeam">BEAM</div>
   <div class="tbtn" id="bRail">RAIL</div>
   <div class="tbtn" id="bMenu">II</div>
+  <div class="tbtn" id="bRetry">&#8635;</div>
   <div id="stickZone"></div>
   <div id="editbar">
     <b id="eSel">Tap a button to edit it</b>
@@ -71,8 +86,7 @@
 <!-- menu -->
 <div id="menu">
   <div class="panel">
-    <h1>AIMYARD</h1>
-    <p class="sub">arena aim practice</p>
+    <div class="top"><h1>AIMYARD</h1>
     <div class="row tabs">
       <button data-tab="tPlay" class="tab sel">PLAY</button>
       <button data-tab="tNet" class="tab">MULTIPLAYER</button>
@@ -82,61 +96,107 @@
       <button data-tab="tGun" class="tab">GUN</button>
       <button data-tab="tGfx" class="tab">GRAPHICS</button>
       <button data-tab="tProg" class="tab">CAREER</button>
-    </div>
+    </div></div>
 
     <section id="tPlay" class="tabpage">
-      <p class="label">Free duel vs the bot</p>
-      <div class="row maps"></div>
-      <p class="mapdesc" id="mapDesc"></p>
-      <button id="play" class="big">PLAY</button>
+      <div class="cols">
+        <div>
+          <div class="row maps"></div>
+          <p class="mapdesc" id="mapDesc"></p>
+        </div>
+        <div>
+          <button id="play" class="big">PLAY</button>
+          <div class="settings one">
+            <label>Match <select id="sMatch"><option value="endless">Endless</option><option value="f10">First to 10</option><option value="f25">First to 25</option><option value="t3">3 minutes</option><option value="t5">5 minutes</option></select></label>
+            <p class="label full">Opponent</p>
+            <label>Skill <input type="range" id="sSkill" min="1" max="5" step="1"><output></output></label>
+            <label>Adapt skill to how I play <input type="checkbox" id="sBotAdapt"></label>
+            <label>Style <select id="sBotStyle"><option value="mixed">Mixed (changes every life)</option><option value="balanced">Balanced</option><option value="rusher">Rusher, always close</option><option value="dancer">Dancer, quick strafes</option><option value="marksman">Marksman, keeps range</option></select></label>
+            <label>Railgun use <select id="sBotRail"><option value="0">Never</option><option value="1">Fair (rare, must close in)</option><option value="2">Free fire</option></select></label>
+            <label>Show rail charge line <input type="checkbox" id="sBotTell"></label>
+            <label>Jumping % <input type="range" id="sBotJump" min="0" max="100" step="5"><output></output></label>
+            <label>When low on health <select id="sBotRetreat"><option value="fight">Keeps fighting</option><option value="smart">Smart, only if it can get away</option><option value="flee">Runs for health</option></select></label>
+            <label>Uses dash <input type="checkbox" id="sBotDash"></label>
+            <label>Fights back <input type="checkbox" id="sBotFire"></label>
+          </div>
+        </div>
+      </div>
       <button id="editCtl" class="wide">EDIT TOUCH CONTROLS</button>
     </section>
 
     <section id="tNet" class="tabpage hidden"></section>
 
     <section id="tTrain" class="tabpage hidden">
-      <p class="label">Timed scenarios with scores and personal bests</p>
-      <div id="scenList"></div>
     </section>
 
     <section id="tSet" class="tabpage hidden">
-      <div class="settings">
-        <p class="label full">Aiming</p>
-        <label>Gyro aiming <input type="checkbox" id="sGyro"></label>
-        <label>Gyro only while firing <input type="checkbox" id="sGyroFire"></label>
-        <label>Gyro sensitivity <input type="range" id="sGyroScale" min="0.2" max="4" step="0.05"><output></output></label>
-        <label>Gyro vertical ratio <input type="range" id="sGyroV" min="0.3" max="2" step="0.05"><output></output></label>
-        <label>Invert gyro vertical <input type="checkbox" id="sGyroInv"></label>
-        <label>Touch look speed <input type="range" id="sTouch" min="0.05" max="0.6" step="0.01"><output></output></label>
-        <label>Mouse sensitivity <input type="range" id="sMouse" min="0.2" max="4" step="0.05"><output></output></label>
-        <label>Field of view <input type="range" id="sFov" min="80" max="120" step="1"><output></output></label>
-        <p class="label full">Controls</p>
-        <label>Beam: tap fire to toggle on / off <input type="checkbox" id="sBeamToggle"></label>
-        <label>Swiping on the fire button aims <input type="checkbox" id="sFireAim"></label>
-        <label>Dash power (m/s) <input type="range" id="sDashPow" min="13" max="36" step="1"><output></output></label>
-        <label>Show my beam <input type="checkbox" id="sBeamVis"></label>
-        <label>Show enemy beam <input type="checkbox" id="sEnemyBeamVis"></label>
-        <label>Footstep sounds <input type="checkbox" id="sFootsteps"></label>
-        <label>Damage direction indicator <input type="checkbox" id="sDmgDir"></label>
-        <p class="label full">Targets and bot</p>
-        <label>Target color <select id="sTgt">
-          <option value="#ff2e63">Red</option><option value="#ffd400">Yellow</option><option value="#00ff9c">Green</option>
-          <option value="#2ee6ff">Cyan</option><option value="#ff7a00">Orange</option><option value="#ffffff">White</option></select></label>
-        <label>Hitbox <select id="sHitbox"><option value="cyl">Cylinder</option><option value="box">Box</option><option value="off">Hidden</option></select></label>
-        <label>Bot skill <input type="range" id="sSkill" min="1" max="5" step="1"><output></output></label>
-        <label>Bot fights back <input type="checkbox" id="sBotFire"></label>
-        <p class="label full">Sound, movement, video</p>
-        <label>Hit sound <select id="sHitSnd"><option value="tick">Tick</option><option value="pop">Pop</option><option value="bell">Bell</option><option value="off">Off</option></select></label>
-        <label>Volume <input type="range" id="sVol" min="0" max="1" step="0.05"><output></output></label>
-        <label>Air control <input type="checkbox" id="sAir"></label>
-        <p class="label full">Health</p>
-        <label>Health regeneration <input type="checkbox" id="sRegen"></label>
-        <label>Regen delay (s) <input type="range" id="sRegenDelay" min="0" max="10" step="0.5"><output></output></label>
-        <label>Regen rate (hp/s) <input type="range" id="sRegenRate" min="2" max="60" step="1"><output></output></label>
-        <label>Health pickups <input type="checkbox" id="sPickups"></label>
-        <label>Render scale <input type="range" id="sRes" min="0.5" max="1.5" step="0.05"><output></output></label>
-        <button id="calib">Recalibrate gyro (lay phone still)</button>
-      </div>
+      <div id="setNav" class="row chips"><button data-g="aim" class="sel">Aiming</button><button data-g="size">Size and view</button><button data-g="fx">Effects</button><button data-g="move">Movement</button><button data-g="train">Training</button><button data-g="sound">Sound</button><button data-g="hp">Health</button><button data-g="save">Backup</button></div>
+      <div class="sg" data-g="aim"><div class="settings">
+          <label>Gyro aiming <input type="checkbox" id="sGyro"></label>
+          <label>Gyro only while firing <input type="checkbox" id="sGyroFire"></label>
+          <label>Gyro sensitivity <input type="range" id="sGyroScale" min="0.2" max="4" step="0.05"><output></output></label>
+          <label>Gyro vertical ratio <input type="range" id="sGyroV" min="0.3" max="2" step="0.05"><output></output></label>
+          <label>Invert gyro vertical <input type="checkbox" id="sGyroInv"></label>
+          <label>Touch look speed <input type="range" id="sTouch" min="0.05" max="0.6" step="0.01"><output></output></label>
+          <label>Mouse sensitivity <input type="range" id="sMouse" min="0.2" max="4" step="0.05"><output></output></label>
+          <label>Swiping on the fire button aims <input type="checkbox" id="sFireAim"></label>
+          <button id="calib">RECALIBRATE GYRO (LAY PHONE STILL)</button>
+      </div></div>
+      <div class="sg hidden" data-g="size"><div class="settings">
+          <label>World size on screen <input type="range" id="sViewZoom" min="0.8" max="1.8" step="0.05"><output></output></label>
+          <label>Field of view <input type="range" id="sFov" min="60" max="120" step="1"><output></output></label>
+          <label>Enemy size <input type="range" id="sBotScale" min="0.8" max="1.8" step="0.05"><output></output></label>
+          <label>Menu and HUD size <input type="range" id="sUiScale" min="0.8" max="1.6" step="0.05"><output></output></label>
+          <label>Render scale <input type="range" id="sRes" min="0.5" max="1.5" step="0.05"><output></output></label>
+          <label>Training room <select id="sRoomTheme"><option value="carbon">Carbon</option><option value="steel">Steel</option><option value="light">Light</option><option value="neon">Neon</option></select></label>
+          <p class="note">World size magnifies the picture like a lens. Degrees per swipe and per gyro turn stay the same.</p>
+      </div></div>
+      <div class="sg hidden" data-g="fx"><div class="settings">
+          <label>Circle hit marker <input type="checkbox" id="sHitCircle"></label>
+          <label>X hit marker <input type="checkbox" id="sHitX"></label>
+          <label>Particles when I hit walls <input type="checkbox" id="sWallFx"></label>
+          <label>Particles when I hit the enemy <input type="checkbox" id="sHitFx"></label>
+          <label>Frag burst <input type="checkbox" id="sKillFx"></label>
+          <label>Damage numbers <input type="checkbox" id="sDmgNums"></label>
+          <label>Show my beam <input type="checkbox" id="sBeamVis"></label>
+          <label>Show my rail trail <input type="checkbox" id="sRailVis"></label>
+          <label>Show enemy beam <input type="checkbox" id="sEnemyBeamVis"></label>
+          <label>Show enemy rail trail <input type="checkbox" id="sEnemyRailVis"></label>
+          <label>Damage direction indicator <input type="checkbox" id="sDmgDir"></label>
+          <label>Speed meter <input type="checkbox" id="sSpeedo"></label>
+          <label>Target color <select id="sTgt"><option value="#ff2e63">Red</option><option value="#ffd400">Yellow</option><option value="#00ff9c">Green</option><option value="#2ee6ff">Cyan</option><option value="#ff7a00">Orange</option><option value="#ffffff">White</option></select></label>
+          <label>Hitbox <select id="sHitbox"><option value="cyl">Cylinder</option><option value="box">Box</option><option value="off">Hidden</option></select></label>
+      </div></div>
+      <div class="sg hidden" data-g="move"><div class="settings">
+          <label>Movement feel <select id="sMoveStyle"><option value="arena">Arena (more air control)</option><option value="classic">Classic (as in 2.5)</option></select></label>
+          <label>Side strafe acceleration <input type="checkbox" id="sAir"></label>
+          <label>Move stick <select id="sStickMode"><option value="8way">8 directions</option><option value="free">Any direction</option></select></label>
+          <label>Dash power (m/s) <input type="range" id="sDashPow" min="13" max="36" step="1"><output></output></label>
+          <label>Smooth camera on stairs <input type="checkbox" id="sCamSmooth"></label>
+          <label>Strafe tilt (degrees) <input type="range" id="sTilt" min="0" max="4" step="0.5"><output></output></label>
+          <label>Beam: tap fire to toggle on / off <input type="checkbox" id="sBeamToggle"></label>
+      </div></div>
+      <div class="sg hidden" data-g="train"><div class="settings">
+          <label>Beam fires by itself in tracking drills <input type="checkbox" id="sTrainAuto"></label>
+          <label>Show pace against my best run <input type="checkbox" id="sTrainPace"></label>
+          <label>Countdown (s) <input type="range" id="sTrainCount" min="0" max="5" step="1"><output></output></label>
+      </div></div>
+      <div class="sg hidden" data-g="sound"><div class="settings">
+          <label>Volume <input type="range" id="sVol" min="0" max="1" step="0.05"><output></output></label>
+          <label>Hit sound <select id="sHitSnd"><option value="tick">Tick</option><option value="pop">Pop</option><option value="bell">Bell</option><option value="off">Off</option></select></label>
+          <label>Frag sound <select id="sKillSnd"><option value="chime">Chime</option><option value="crunch">Crunch</option><option value="zap">Zap</option><option value="off">Off</option></select></label>
+          <label>Footstep sounds <input type="checkbox" id="sFootsteps"></label>
+      </div></div>
+      <div class="sg hidden" data-g="hp"><div class="settings">
+          <label>Health regeneration <input type="checkbox" id="sRegen"></label>
+          <label>Regen delay (s) <input type="range" id="sRegenDelay" min="0" max="10" step="0.5"><output></output></label>
+          <label>Regen rate (hp/s) <input type="range" id="sRegenRate" min="2" max="60" step="1"><output></output></label>
+          <label>Health pickups <input type="checkbox" id="sPickups"></label>
+      </div></div>
+      <div class="sg hidden" data-g="save"><div class="settings">
+          <p class="note">One code holds everything: settings, touch layout, crosshairs, scores, career and custom drills. Save it before you reinstall or change phones.</p>
+          <button id="cfgCopy">COPY BACKUP CODE</button><button id="cfgPaste">RESTORE FROM CODE</button>
+      </div></div>
     </section>
 
     <section id="tCross" class="tabpage hidden"></section>

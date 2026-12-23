@@ -788,7 +788,7 @@ function applyFx() {
 function onHit(e) {
   if (!e) return;
   if (e.weapon === 'rail' && S.gfxShake && ctx.getState() === 'play') shake = 1;
-  if (+S.gfxParticles >= 3 && e.point && extra) {
+  if (+S.gfxParticles >= 3 && S.hitFx !== false && e.point && extra) {
     const n = e.weapon === 'rail' ? 18 : 3;
     const col = e.weapon === 'rail' ? new THREE.Color(ctx.fx.FX.railColor) : ctx.fx.beamMat.color;
     extra.pts.material.color.copy(col);

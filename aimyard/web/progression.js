@@ -2,6 +2,7 @@
 // challenges, achievements, career tab and session summary. See CONTRACT.md.
 // All names, ranks, medals and announcer words are Aimyard originals.
 
+import { SCENARIOS } from './scenarios.js';
 const STORE = 'aimyard.progress';
 const DAY_MS = 86400000;
 
@@ -140,12 +141,13 @@ function fmtTime(sec) { const h = Math.floor(sec / 3600), m = Math.floor((sec % 
 
 // ------------------------------------------------------------------ challenges
 // on(type, data, P) returns an increment; max:true means progress is a best-of value.
+const NEW_DAILY = ['sixer', 'micro', 'wide', 'toss', 'comet', 'jink', 'smooth', 'jitter', 'orbit', 'cross', 'hot', 'swarm', 'gonogo', 'skeet', 'dbeam'];
 const SCEN_NAMES = { wall: 'Wall Flicks', pin: 'Pinpoint', drift: 'Drifters', strafe: 'Strafe Track', air: 'Air Track', reflex: 'Reflex' };
 const SCEN_TARGETS = { wall: 2500, pin: 1500, drift: 2000, strafe: 2000, air: 1400 };
 const DAILY_POOL = [
   { id: 'd_kills', tag: 'd', text: 'Frag the bot 20 times', target: 20, xp: 250, on: (t) => t === 'kill' ? 1 : 0 },
   { id: 'd_hs', tag: 'd', text: 'Land 10 rail headshots', target: 10, xp: 300, on: (t, d) => t === 'hit' && d.headshot ? 1 : 0 },
-  { id: 'd_air', tag: 'd', text: 'Frag an airborne bot 5 times', target: 5, xp: 300, on: (t, d) => t === 'kill' && d.victimAirborne ? 1 : 0 },
+  { id: 'd_air', tag: 'd', text: 'Frag an airborne bot 3 times', target: 3, xp: 300, on: (t, d) => t === 'kill' && d.victimAirborne ? 1 : 0 },
   { id: 'd_sky', tag: 'd', text: 'Earn a Skyshot medal', target: 1, xp: 300, on: (t, d) => t === 'medal' && d === 'sky' ? 1 : 0 },
   { id: 'd_streak', tag: 'd', text: 'Reach a 7-frag streak', target: 7, xp: 350, max: true, on: (t, d) => t === 'streak' ? d : 0 },
   { id: 'd_long', tag: 'd', text: 'Get 3 frags from over 20 m', target: 3, xp: 300, on: (t, d) => t === 'kill' && d.distance > 20 ? 1 : 0 },
@@ -164,13 +166,14 @@ const DAILY_POOL = [
   { id: 's_reflex', tag: 's', text: 'Average under 330 ms in Reflex', target: 1, xp: 300, on: (t, d) => t === 'scen' && d.id === 'reflex' && d.score < 330 ? 1 : 0 },
   ...Object.keys(SCEN_TARGETS).map((sid) => ({ id: 's_' + sid, tag: 's', text: 'Score ' + SCEN_TARGETS[sid] + '+ in ' + SCEN_NAMES[sid], target: 1, xp: 300,
     on: (t, d) => t === 'scen' && d.id === sid && d.score >= SCEN_TARGETS[sid] ? 1 : 0 })),
+  ...NEW_DAILY.map((sid) => { const sc = SCENARIOS[sid], n = sc.tiers[1]; return { id: 's_' + sid, tag: 's', text: `Score ${n}+ in ${sc.name}`, target: 1, xp: 300, on: (t, d) => t === 'scen' && d.id === sid && d.score >= n ? 1 : 0 }; }),
 ];
 const WEEKLY_POOL = [
   { id: 'w_kills', text: 'Frag the bot 150 times', target: 150, xp: 2000, on: (t) => t === 'kill' ? 1 : 0 },
   { id: 'w_hs', text: 'Land 60 rail headshots', target: 60, xp: 2000, on: (t, d) => t === 'hit' && d.headshot ? 1 : 0 },
   { id: 'w_medals', text: 'Earn 100 medals', target: 100, xp: 2000, on: (t) => t === 'medal' ? 1 : 0 },
   { id: 'w_scen', text: 'Complete 20 training scenarios', target: 20, xp: 2000, on: (t) => t === 'scen' ? 1 : 0 },
-  { id: 'w_air', text: 'Frag an airborne bot 30 times', target: 30, xp: 2000, on: (t, d) => t === 'kill' && d.victimAirborne ? 1 : 0 },
+  { id: 'w_air', text: 'Frag an airborne bot 12 times', target: 12, xp: 2000, on: (t, d) => t === 'kill' && d.victimAirborne ? 1 : 0 },
   { id: 'w_streak', text: 'Reach a 15-frag streak', target: 15, xp: 2000, max: true, on: (t, d) => t === 'streak' ? d : 0 },
 ];
 const DPOOL = Object.fromEntries(DAILY_POOL.map((c) => [c.id, c]));
@@ -181,8 +184,8 @@ const TIER_NAMES = ['I', 'II', 'III', 'IV'];
 const TIER_COLORS = ['#d08a4e', '#c9d4de', '#ffd23f', '#7ff7ff'];
 const TIER_XP = [100, 250, 600, 1500];
 function scenPlayed(P, ctx) {
-  const ids = new Set(Object.keys(P.s.scen).filter((k) => P.s.scen[k] > 0));
-  if (ctx && ctx.stats) for (const k in ctx.stats) if (ctx.stats[k] && ctx.stats[k].runs && ctx.stats[k].runs.length) ids.add(k);
+  const ids = new Set(Object.keys(P.s.scen).filter((k) => P.s.scen[k] > 0 && SCENARIOS[k]));
+  if (ctx && ctx.stats) for (const k in ctx.stats) if (SCENARIOS[k] && ctx.stats[k] && ctx.stats[k].runs && ctx.stats[k].runs.length) ids.add(k);
   return ids.size;
 }
 const ACH = [
@@ -198,6 +201,7 @@ const ACH = [
   { id: 'hours', name: 'Yard Time', d: 'Hours played', t: [1, 5, 20, 60], v: (P) => Math.floor(P.s.time / 3600), ic: 'rebound', fmt: (n) => n + ' h' },
   { id: 'tourist', name: 'Tourist', d: 'Maps played', t: [2, 3, 5, 8], v: (P) => Object.keys(P.s.maps).filter((k) => P.s.maps[k].plays > 0).length, ic: 'pad' },
   { id: 'drills', name: 'Drill Sergeant', d: 'Different scenarios played', t: [2, 4, 6], v: (P, ctx) => scenPlayed(P, ctx), ic: 'laser' },
+  { id: 'syllabus', name: 'Full Syllabus', d: 'Different drills played', t: [10, 18, 26, Object.keys(SCENARIOS).length], v: (P, ctx) => scenPlayed(P, ctx), ic: 'laser' },
   { id: 'grind', name: 'Grinder', d: 'Scenario runs completed', t: [10, 50, 200, 750], v: (P) => P.s.runs, ic: 'blitz' },
   { id: 'records', name: 'Record Breaker', d: 'Personal bests beaten', t: [5, 25, 100, 300], v: (P) => P.s.pbs, ic: 'crown' },
   { id: 'climb', name: 'Climber', d: 'Reach level', t: [5, 15, 30, 50], v: (P) => levelFromXP(P.xp).level, ic: 's25' },
@@ -628,7 +632,8 @@ export function init(ctx) {
     const runs = st && st.runs ? st.runs.length : 1;
     let xp = 80 + Math.round(Math.max(0, Math.min(100, d.acc || 0)) * 0.8);
     let extra = '';
-    if (runs <= 1) { xp += 100; extra = ' &middot; first run bonus'; } else if (d.isBest) { xp += 200; s.pbs++; extra = ' &middot; NEW BEST bonus'; }
+    if (!SCENARIOS[d.id]) xp = Math.round(xp / 2); // custom drills can be made trivial: no bonuses
+    else if (runs <= 1) { xp += 100; extra = ' &middot; first run bonus'; } else if (d.isBest) { xp += 200; s.pbs++; extra = ' &middot; NEW BEST bonus'; }
     touch();
     addXP(xp, '', false);
     note(`TRAINING COMPLETE &middot; <b>+${xp} XP</b>${extra}`, 'daily');
