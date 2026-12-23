@@ -1,8 +1,11 @@
 package com.aimyard.game;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -10,6 +13,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.view.Display;
 import android.view.Surface;
 import android.view.View;
@@ -24,6 +28,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -181,7 +187,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (gyro != null) sensors.unregisterListener(this);
         GlView v = gl;
         if (v != null && v.healthy()) prefs().edit().putInt("tries", 0).apply(); // left normally, not a crash
-        web.evaluateJavascript("window.__aimyard && window.__aimyard.openMenu()", null);
+        web.evaluateJavascript("window.__aimyard && window.__aimyard.appPause()", null);
         web.onPause();
         super.onPause();
     }
@@ -195,6 +201,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onDestroy() {
         if (net != null) { net.stop(); net.scanStop(); }
+        if (video != null) video.cancel();
         if (gl != null) gl.stop();
         web.destroy();
         super.onDestroy();
@@ -269,7 +276,81 @@ public class MainActivity extends Activity implements SensorEventListener {
         return gl != null;
     }
 
+    // ------------------------------------------------------------------ replays
+    private volatile VideoOut video;
+
+    /** Watching at 90 fps is only even on a 90 Hz (or 180 Hz) screen: pick the mode that fits. 0 = back to the fastest. */
+    private void fitDisplay(final int fps) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+                Display d = getWindowManager().getDefaultDisplay();
+                Display.Mode cur = d.getMode(), best = null; float bestScore = -1;
+                for (Display.Mode m : d.getSupportedModes()) {
+                    if (m.getPhysicalWidth() != cur.getPhysicalWidth() || m.getPhysicalHeight() != cur.getPhysicalHeight()) continue;
+                    float hz = m.getRefreshRate(), k = fps > 0 ? hz / fps : 1;
+                    float score = hz + (fps > 0 && k > 0.98f && Math.abs(k - Math.round(k)) < 0.02f ? 1000 : 0);
+                    if (score > bestScore) { bestScore = score; best = m; }
+                }
+                if (best == null) return;
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                if (lp.preferredDisplayModeId == best.getModeId()) return;
+                lp.preferredDisplayModeId = best.getModeId(); lp.preferredRefreshRate = best.getRefreshRate();
+                getWindow().setAttributes(lp);
+            } catch (Throwable t) { /* the screen keeps its mode */ }
+        } });
+    }
+
     private class Bridge {
+        @JavascriptInterface
+        public void displayFps(int fps) { fitDisplay(fps); }
+
+        /** Starts a video. From now on the native engine draws into the file. "" or what went wrong. */
+        @JavascriptInterface
+        public String vidStart(String json) {
+            GlView v = gl;
+            if (v == null) return "the native engine is off";
+            if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
+                return "allow access to storage, then press SAVE VIDEO again";
+            }
+            try {
+                JSONObject o = new JSONObject(json);
+                final GlView gv = v;
+                final VideoOut x = new VideoOut(MainActivity.this, o.getInt("w"), o.getInt("h"), o.getInt("fps"), o.getInt("rate"), o.getInt("audio"), o.getString("name"));
+                String e = x.open();
+                if (!e.isEmpty()) return e;
+                x.onClosed = new Runnable() { @Override public void run() { gv.dropVideo(x); } };
+                e = v.setVideo(x);
+                if (!e.isEmpty()) { x.cancel(); return e; }
+                video = x; return "";
+            } catch (Exception e) { return String.valueOf(e.getMessage()); }
+        }
+
+        /** Sound in pieces (base64 of 16 bit stereo), "" = that was all. */
+        @JavascriptInterface
+        public void vidAudio(String b64) { VideoOut x = video; if (x != null) x.sound(b64.isEmpty() ? null : Base64.decode(b64, Base64.DEFAULT)); }
+
+        /** "run", "done NAME" or "!reason". */
+        @JavascriptInterface
+        public String vidState() { VideoOut x = video; return x == null ? "!no video" : x.state(); }
+
+        @JavascriptInterface
+        public void vidEnd() { GlView v = gl; VideoOut x = video; if (x == null) return; if (v != null) v.setVideo(null); x.end(); }
+
+        @JavascriptInterface
+        public void vidCancel() { GlView v = gl; VideoOut x = video; if (x == null) return; if (v != null) v.setVideo(null); x.cancel(); video = null; }
+
+        /** Opens the finished video in the phone's player, or the share sheet. */
+        @JavascriptInterface
+        public void vidOpen(boolean share) {
+            VideoOut x = video;
+            if (x == null || x.uri() == null) return;
+            Intent i = new Intent(share ? Intent.ACTION_SEND : Intent.ACTION_VIEW);
+            if (share) { i.setType("video/mp4"); i.putExtra(Intent.EXTRA_STREAM, x.uri()); } else i.setDataAndType(x.uri(), "video/mp4");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try { startActivity(share ? Intent.createChooser(i, "Share video") : i); } catch (Exception e) { /* no app for it */ }
+        }
+
         /** Starts the native engine; false = the page should draw with WebGL itself. */
         @JavascriptInterface
         public boolean glStart() { return startEngine(); }

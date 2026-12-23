@@ -494,11 +494,10 @@ export function init(ctx) {
     recoilT: 9, beamT: 9, raise: 0, lastW: null, flash: 0, lastRunShots: 0, dashK: 0, jumpK: 0,
   };
   // dash: the gun is yanked back and down by the burst; jump: a small lift
-  ctx.on('dash', (e) => { if (e && e.who === 'player') st.dashK = 1; });
-  ctx.on('playerJump', () => { st.jumpK = 1; });
-  ctx.on('shot', (e) => {
-    if (e && e.weapon === 'rail') { st.recoilT = 0; st.flash = 1; } else st.beamT = 0;
-  });
+  const onDash = (e) => { if (e && e.who === 'player') st.dashK = 1; }, onJump = () => { st.jumpK = 1; };
+  const onShot = (e) => { if (e && e.weapon === 'rail') { st.recoilT = 0; st.flash = 1; } else st.beamT = 0; };
+  ctx.on('dash', onDash); ctx.on('playerJump', onJump); ctx.on('shot', onShot);
+  ctx.on('r:dash', onDash); ctx.on('r:playerJump', onJump); ctx.on('r:shot', onShot); // r: = shown again by a replay
   const BASE = new THREE.Vector3(0.2, -0.22, -0.38);
   const refTan = Math.tan(THREE.MathUtils.degToRad(92) / 2) / (4 / 3);   // default FOV, vertical half-angle tangent
   const _m = new THREE.Vector3();
@@ -534,7 +533,7 @@ export function init(ctx) {
 
     // bob + landing dip
     const speed = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / MAXSPEED);
-    const moving = P.onGround && ctx.getState() === 'play' ? speed : 0;
+    const moving = P.onGround && ctx.isLive() ? speed : 0;
     st.bobAmp += (moving - st.bobAmp) * (1 - Math.exp(-dt * 8));
     st.bobPhase += dt * (6 + 6 * speed);
     if (P.onGround && !st.wasGround) st.land = Math.min(1, Math.max(0.25, -st.lastVy / 14));

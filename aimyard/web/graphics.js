@@ -140,8 +140,8 @@ export function init(c) {
   ctx.on('mapBuilt', onMapBuilt);
   ctx.on('resize', () => { post.dirty = true; });
   ctx.on('frame', onFrame);
-  ctx.on('hit', onHit);
-  ctx.on('playStart', () => applyEnemy(true));
+  ctx.on('hit', onHit); ctx.on('r:hit', onHit); // r: = shown again by a replay
+  ctx.on('playStart', () => applyEnemy(true)); ctx.on('replayStart', () => applyEnemy(true));
   ctx.on('tabOpen', (id) => { if (id === 'tGfx') syncUI(); });
   ctx.on('setting', (k) => {
     if (k === 'res') { markCustomIfDiffers(); syncUI(); }
@@ -787,7 +787,7 @@ function applyFx() {
 }
 function onHit(e) {
   if (!e) return;
-  if (e.weapon === 'rail' && S.gfxShake && ctx.getState() === 'play') shake = 1;
+  if (e.weapon === 'rail' && S.gfxShake && ctx.isLive()) shake = 1;
   if (+S.gfxParticles >= 3 && S.hitFx !== false && e.point && extra) {
     const n = e.weapon === 'rail' ? 18 : 3;
     const col = e.weapon === 'rail' ? new THREE.Color(ctx.fx.FX.railColor) : ctx.fx.beamMat.color;
@@ -850,7 +850,7 @@ function onFrame(dt, now, state) {
   applyEnemy(false);
   if (S.gfxBeamOn || S.gfxRailOn) applyFx(); // gun skins may change colors; keep the override
   updateExtra(dt);
-  if (shake > 0 && state === 'play') {
+  if (shake > 0 && ctx.isLive()) {
     const a = shake * shake;
     camera.position.x += (Math.random() - 0.5) * 0.07 * a;
     camera.position.y += (Math.random() - 0.5) * 0.07 * a;
@@ -1166,13 +1166,13 @@ function wrapAng(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI)
 const smooth01 = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function trackCamera() {
   if (!mbs.prev) { mbs.prev = new THREE.Matrix4(); mbs.cur = new THREE.Matrix4(); mbs.pos = new THREE.Vector3(); mbs.cam = new THREE.Object3D(); }
-  const now = performance.now();
+  const now = ctx.clock();
   const dt = mbs.t ? Math.min(0.1, (now - mbs.t) / 1000) : 0;
   mbs.t = now;
   camera.updateMatrixWorld();
   mbs.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   const yaw = camera.rotation.y, pitch = camera.rotation.x, pos = camera.position;
-  const playing = !ctx.getState || ctx.getState() === 'play';
+  const playing = ctx.isLive();
   if (!mbs.valid || !playing || dt <= 0 || pos.distanceTo(mbs.pos) > 2.5) {
     mbs.vy = mbs.vp = 0;
   } else {

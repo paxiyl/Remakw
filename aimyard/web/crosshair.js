@@ -329,18 +329,19 @@ export function init(ctx) {
   const applyGame = () => { gameSlot = S.chSplitRail && ctx.player.weapon === 'rail' ? 'rail' : 'beam'; game.set(gameSlot === 'rail' ? S.chRail : S.chBeam, 1); };
   applyGame();
 
-  ctx.on('shot', (e) => {
+  const both = (ev, fn) => { ctx.on(ev, fn); ctx.on('r:' + ev, fn); }; // r: = shown again by a replay
+  both('shot', (e) => {
     const p = profileFor(e && e.weapon);
     if (!p.dynFire) return;
     if (e.weapon === 'rail') fireSp = p.dynFireAmt;
     else fireHold = 0.26; // beam emits 'shot' every 4 ticks while held
   });
-  ctx.on('hit', (e) => {
+  both('hit', (e) => {
     const p = profileFor(e && e.weapon);
     if (p.hitFlash) game.flash(e && e.headshot ? p.headColor : p.hitColor, p.hitTime);
   });
   ctx.on('frame', (dt, now, state) => {
-    if (state !== 'play') { game.tick(dt); return; }
+    if (state !== 'play' && state !== 'replay') { game.tick(dt); return; }
     const pl = ctx.player;
     const slotNow = S.chSplitRail && pl.weapon === 'rail' ? 'rail' : 'beam';
     if (slotNow !== gameSlot) applyGame();

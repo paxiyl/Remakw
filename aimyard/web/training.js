@@ -27,7 +27,7 @@ export function createTraining(core) {
   const scen = (id) => { if (id === 'coach') return coachDrill; if (SCENARIOS[id]) return SCENARIOS[id]; const c = customs.find((x) => x.id === id); return c ? customToScenario(c) : null; };
 
   // ------------------------------------------------------------------ targets
-  const targets = [];
+  const targets = []; let tid = 0;
   const geo = new THREE.SphereGeometry(1, 24, 18);
   const _v = new THREE.Vector3(), _p = new THREE.Vector3();
   function material(color) { return new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.55 }); }
@@ -113,7 +113,7 @@ export function createTraining(core) {
     const m = new THREE.Mesh(geo, material(color || S.tgtColor));
     m.scale.setScalar(r0); m.position.copy(pos || randomPos(sc));
     scene.add(m);
-    const t = { m, sc, r: r0, r0, born: run ? run.elapsed : 0, vx: 0, vy: 0, vz: 0, hp: sc.hp || 0 };
+    const t = { m, rid: tid = tid % 1e6 + 1, sc, r: r0, r0, born: run ? run.elapsed : 0, vx: 0, vy: 0, vz: 0, hp: sc.hp || 0 };
     if (sc.moving) t.vx = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2.2);
     const M = MOTION[sc.motion]; if (M) M.init(t, area(sc), sc.speed ? rnd(...sc.speed) : 0);
     targets.push(t);
@@ -246,7 +246,17 @@ export function createTraining(core) {
 
   // ------------------------------------------------------------------ run loop
   const els = { time: $('runTime'), score: $('runScore'), name: $('runName'), count: $('countdown'), msg: $('reflexMsg'), pace: $('runPace'), acc: $('runAcc') };
-  const msg = (t) => { els.msg.textContent = t; };
+  const msg = (t) => { els.msg.textContent = t; core.onMsg(t); };
+  // numbers a replay needs to show this HUD again
+  function hudState(o, iT, iS, iC, iP) {
+    const rf = run.sc.kind === 'reflex';
+    o[iT] = rf ? run.round : run.phase === 'count' ? run.sc.time : run.left; o[iS] = rf ? (run.reacts.length ? Math.round(avg(run.reacts)) : -1) : run.phase === 'count' ? 0 : finalScore(run);
+    o[iC] = run.phase === 'count' ? Math.max(0, run.count) : 0; o[iP] = run.phase === 'go' ? 1 : 0;
+  }
+  const put = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+  const hudText = (m, t, s) => (m.kind === 'reflex' ? [t + '/' + m.rounds, s < 0 ? '--' : s + ' ms'] : [t.toFixed(1), String(s)]);
+  function hudReplay(m, t, s, c) { const x = hudText(m, t, s); put(els.time, x[0]); put(els.score, x[1]); put(els.count, c > 0 ? String(Math.ceil(c)) : ''); }
+  const hudName = (n) => { els.name.textContent = n; els.pace.textContent = els.acc.textContent = ''; }, hudMsg = (t, c) => { els.msg.textContent = t; if (c !== undefined) els.count.textContent = c; };
   function nextReflex(advance) {
     clearTargets();
     if (advance) run.round++;
@@ -263,7 +273,7 @@ export function createTraining(core) {
     core.audioInit();
     showResultsPanel(false);
     if (run) end();
-    clearTargets();
+    clearTargets(); core.newRun();
     core.loadMap(sc.map || 'room');
     const st = sc.start || (sc.map === 'pit' ? [0, 14] : [0, 6]);
     player.pos.set(st[0], 0.01, st[1]); player.vel.set(0, 0, 0); player.yaw = 0; player.pitch = 0; player.hp = MAXHP; player.prev.copy(player.pos); player.rpos.copy(player.pos); player.railCd = 0;
@@ -610,5 +620,5 @@ export function createTraining(core) {
   }
 
   return { start, update, shot, beamTick, rayTargets, end, retry, finish, renderList, clearTargets, targets, matchResults, playList, rankPos, rating, importDrill, encode, finalScore,
-    hideResults: () => showResultsPanel(false), scen, setCoachDrill: (d) => { coachDrill = d; }, SCENARIOS, inQueue: () => !!queue, customs: () => customs };
+    hideResults: () => showResultsPanel(false), showResults: () => showResultsPanel(true), hudState, hudText, hudReplay, hudName, hudMsg, scen, setCoachDrill: (d) => { coachDrill = d; }, SCENARIOS, inQueue: () => !!queue, customs: () => customs };
 }

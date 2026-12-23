@@ -95,6 +95,59 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
         if (engine.error() != null) error = engine.error();
     }
 
+    // ------------------------------------------------------------------ replay video: pictures go to the encoder instead of the screen
+    private volatile VideoOut wantVideo = null, video = null;
+    private volatile String videoError = null;
+    private EGLSurface vwin = EGL14.EGL_NO_SURFACE;
+
+    /** From the bridge thread, between two pictures: v = draw into this video, null = back to the screen. Waits until it is so. */
+    String setVideo(VideoOut v) {
+        videoError = null; wantVideo = v;
+        long end = System.currentTimeMillis() + 15000;
+        synchronized (lock) { while (video != v && videoError == null && error == null && !quit && System.currentTimeMillis() < end) try { lock.wait(20); } catch (InterruptedException e) { break; } }
+        if (video == v) return "";
+        wantVideo = null; return error != null ? error : videoError != null ? videoError : "the GPU thread is busy";
+    }
+
+    /** The encoder is done with v: its window can go. Not earlier, or the last pictures could be lost. */
+    void dropVideo(VideoOut v) { drop = v; if (quit) { v.closeSurface(); drop = null; } }
+    private volatile VideoOut drop = null;
+
+    private void dropNow() {
+        VideoOut v = drop; drop = null;
+        if (vwin != EGL14.EGL_NO_SURFACE) { EGL14.eglDestroySurface(dpy, vwin); vwin = EGL14.EGL_NO_SURFACE; }
+        if (v != null) v.closeSurface();
+    }
+
+    private void switchVideo() {
+        VideoOut v = wantVideo; String bad = null;
+        if (v != null) { EGL14.eglMakeCurrent(dpy, off, off, egl); dropNow(); }
+        if (v != null) {
+            // the game's own surface format first, then one the driver marks as fit for recording
+            for (int i = 0; i < 2 && vwin == EGL14.EGL_NO_SURFACE; i++) {
+                EGLConfig c = i == 0 ? config : recordable(); if (c == null) continue;
+                try { vwin = EGL14.eglCreateWindowSurface(dpy, c, v.surface(), new int[] { EGL14.EGL_NONE }, 0); } catch (RuntimeException e) { vwin = null; }
+                if (vwin == null) vwin = EGL14.EGL_NO_SURFACE;
+                if (vwin != EGL14.EGL_NO_SURFACE && !EGL14.eglMakeCurrent(dpy, vwin, vwin, egl)) { EGL14.eglDestroySurface(dpy, vwin); vwin = EGL14.EGL_NO_SURFACE; }
+            }
+            if (vwin == EGL14.EGL_NO_SURFACE) { bad = "the graphics driver cannot draw into the video encoder"; v = null; }
+        }
+        if (v == null) screen();
+        synchronized (lock) { videoError = bad; if (bad != null) wantVideo = null; video = v; lock.notifyAll(); }
+    }
+
+    private EGLConfig recordable() {
+        int[] at = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 24, 0x3142 /* EGL_RECORDABLE_ANDROID */, 1,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_NONE };
+        EGLConfig[] cf = new EGLConfig[1]; int[] n = new int[1];
+        return EGL14.eglChooseConfig(dpy, at, 0, cf, 0, 1, n, 0) && n[0] > 0 ? cf[0] : null;
+    }
+
+    private void screen() {
+        if (win != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(dpy, win, win, egl)) EGL14.eglSwapInterval(dpy, 0);
+        else EGL14.eglMakeCurrent(dpy, off, off, egl);
+    }
+
     boolean healthy() { return error == null; }
 
     void stop() {
@@ -153,9 +206,9 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
             if (surface != null && surface.isValid()) {
                 try { win = EGL14.eglCreateWindowSurface(dpy, config, surface, new int[] { EGL14.EGL_NONE }, 0); } catch (IllegalArgumentException e) { win = EGL14.EGL_NO_SURFACE; }
                 if (win == null) win = EGL14.EGL_NO_SURFACE;
-                if (win != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(dpy, win, win, egl)) EGL14.eglSwapInterval(dpy, 0);
-                else EGL14.eglMakeCurrent(dpy, off, off, egl);
+                screen();
             }
+            if (video != null) EGL14.eglMakeCurrent(dpy, vwin, vwin, egl); // the screen came or went while a video is made
             shownVsync = -1;
             surfaceChanged = false; lock.notifyAll();
         }
@@ -166,7 +219,9 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
             if (!start()) return;
             while (!quit) {
                 if (surfaceChanged) takeSurface();
-                Batch b = ready.poll(50, TimeUnit.MILLISECONDS);
+                if (wantVideo != video && ready.isEmpty()) switchVideo();
+                if (drop != null && video == null) dropNow();
+                Batch b = ready.poll(wantVideo != video ? 1 : 50, TimeUnit.MILLISECONDS);
                 if (b == null) continue;
                 String s = b.s; int n = b.n; b.s = null;
                 free.add(b); // the game may prepare the next frame while this one is drawn
@@ -180,6 +235,7 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
             if (dpy != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
                 if (win != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, win);
+                if (vwin != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, vwin);
                 if (off != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, off);
                 if (egl != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(dpy, egl);
                 EGL14.eglReleaseThread();
@@ -189,7 +245,7 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
 
     // the picture is drawn at the game's own resolution; the display hardware scales it up for free
     @Override public void size(final int w, final int h) {
-        if (w == wantW && h == wantH) return;
+        if (w == wantW && h == wantH || video != null) return;
         wantW = w; wantH = h; wantSince = System.nanoTime();
         post(new Runnable() { @Override public void run() { getHolder().setFixedSize(w, h); } });
     }
@@ -201,6 +257,11 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
         // depth is not needed any more: saves writing it back to memory. Bindings stay untouched, three.js caches them
         if (engine.target == 0) GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 1, DEPTH, 0);
         // after a resolution change the last picture stays up until the window has the new size (a few ms)
+        if (video != null) {
+            EGLExt.eglPresentationTimeANDROID(dpy, vwin, video.nextTime());
+            if (!EGL14.eglSwapBuffers(dpy, vwin)) video.lost(); // waits here while the encoder is busy
+            fence(); return;
+        }
         boolean fits = haveW == wantW && haveH == wantH || System.nanoTime() - wantSince > 500000000L;
         if (win != EGL14.EGL_NO_SURFACE && fits && !surfaceChanged && (pace || v != shownVsync)) {
             shownVsync = v; shown++;
@@ -210,11 +271,15 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
                 else synchronized (lock) { surfaceChanged = true; } // the window went away: make it again
             }
         }
-        // never more than two frames ahead of the GPU
+        fence();
+        if (engine.frames == 240) onHealthy.run();
+    }
+
+    // never more than two frames ahead of the GPU
+    private void fence() {
         int i = fenceI; fenceI = 1 - fenceI;
         if (fences[i] != 0) { GLES30.glClientWaitSync(fences[i], GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000L); GLES30.glDeleteSync(fences[i]); }
         fences[i] = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         GLES30.glFlush();
-        if (engine.frames == 240) onHealthy.run();
     }
 }

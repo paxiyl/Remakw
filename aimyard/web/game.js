@@ -11,6 +11,8 @@ import * as ModProg from './progression.js';
 import * as ModRoof from './rooftops.js';
 import * as ModPerf from './perf.js';
 import * as ModNet from './net.js';
+import * as ModReplay from './replay.js';
+import { C as RC, F as RF, E as RE, EF as REF, EV, WAVES, CORE, ENT, TGT, MAX_ENT, MAX_TGT } from './replaycore.js';
 import * as ModBench from './bench.js';
 import * as ModCoach from './coachui.js';
 import { createBotAI, STYLES } from './botai.js';
@@ -124,6 +126,7 @@ function dynResUpdate(fps) {
   // never drop below 80%: a sharp image matters more than the last few frames
   let target = Math.min(displayHz(), 90);
   if (S.fpsLimit > 0) target = Math.min(target, S.fpsLimit);
+  if (state === 'replay') target = Math.min(displayHz(), ctx.replay.fps());
   if (fps < target * 0.9 && dynScale > 0.8) {
     if (++dynLow >= 3) { dynScale = Math.max(0.8, Math.round((dynScale - 0.1) * 10) / 10); dynLow = 0; dynHigh = -4; resize(); }
   } else dynLow = 0;
@@ -133,12 +136,13 @@ function dynResUpdate(fps) {
 }
 let hudT = 0;
 let baseFov = 90, fovKick = 0;
+let fixedSize = null; // { w, h } while a replay video is drawn
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  const w = fixedSize ? fixedSize.w : innerWidth, h = fixedSize ? fixedSize.h : innerHeight;
   // pixel budget: phones ~1.35 MP (about 1600x800 on a 20:9 screen, crisp edges),
   // desktops ~3.7 MP at render scale 1 (big screens no longer explode the cost)
   const base = Math.min(devicePixelRatio || 1, 2.5, Math.sqrt((isTouch ? 1.35e6 : 3.7e6) / (w * h)));
-  renderer.setPixelRatio(base * S.res * dynScale);
+  renderer.setPixelRatio(fixedSize ? 1 : base * S.res * dynScale);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   // the FOV setting is horizontal at 4:3, widened for wider screens
@@ -709,17 +713,22 @@ function audioInit() {
   const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
   beamOsc.connect(f); f.connect(beamGain); beamOsc.start();
 }
+// a replay video renders its sound into an offline context: same functions, own clock
+let sndT = null, tap = null; // tap: the replay recorder while a match is being recorded
+const sndNow = () => (sndT === null ? actx.currentTime : sndT);
 function blip(freq, dur, type = 'square', vol = 0.12, slide = 0) {
+  if (tap) tap.event(EV.BLIP, 5, freq, dur, WAVES.indexOf(type), vol, slide);
   if (!actx) return;
-  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  const t = sndNow(), o = actx.createOscillator(), g = actx.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t);
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
 function noiseBurst(dur, vol = 0.2, freq = 1800) {
+  if (tap) tap.event(EV.NOISE, 3, dur, vol, freq);
   if (!actx) return;
-  const t = actx.currentTime, len = Math.floor(actx.sampleRate * dur);
+  const t = sndNow(), len = Math.floor(actx.sampleRate * dur);
   const buf = actx.createBuffer(1, len, actx.sampleRate), ch = buf.getChannelData(0);
   for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
   const src = actx.createBufferSource(); src.buffer = buf;
@@ -730,14 +739,16 @@ function noiseBurst(dur, vol = 0.2, freq = 1800) {
 // footsteps: one cached noise buffer, played through a fresh filter / panner
 let stepBuf = null;
 function stepSound(vol, pan, tone) {
-  if (!actx || vol < 0.004) return;
+  if (vol < 0.004) return;
+  if (tap) tap.event(EV.STEP, 3, vol, pan, tone);
+  if (!actx) return;
   if (!stepBuf) {
     const len = Math.floor(actx.sampleRate * 0.09);
     stepBuf = actx.createBuffer(1, len, actx.sampleRate);
     const ch = stepBuf.getChannelData(0);
     for (let i = 0; i < len; i++) { const e = i / len; ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - e, 3) * (e < 0.04 ? e / 0.04 : 1); }
   }
-  const t = actx.currentTime, src = actx.createBufferSource(); src.buffer = stepBuf;
+  const t = sndNow(), src = actx.createBufferSource(); src.buffer = stepBuf;
   src.playbackRate.value = 0.85 + Math.random() * 0.3;
   const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = tone * (0.85 + Math.random() * 0.3); f.Q.value = 1.2;
   const g = actx.createGain(); g.gain.value = vol;
@@ -851,6 +862,7 @@ beamMesh.add(beamGlow);
 const trails = [];
 // mine: true for your own rail. Each side can be hidden in the settings.
 function addTrail(from, to, color, mine = false) {
+  if (tap) tap.event(EV.TRAIL, 8, from.x, from.y, from.z, to.x, to.y, to.z, color, mine ? 1 : 0);
   if (mine ? S.railVis === false : S.enemyRailVis === false) return;
   const len = from.distanceTo(to);
   const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.006, len, 6, 1, true),
@@ -871,6 +883,7 @@ sparks.frustumCulled = false;
 scene.add(sparks);
 let sparkIdx = 0;
 function emitSparks(p, n, speed) {
+  if (tap) tap.event(EV.SPARKS, 5, p.x, p.y, p.z, n, speed);
   for (let i = 0; i < n; i++) {
     const k = sparkIdx = (sparkIdx + 1) % SPARKS;
     sparkPos[k * 3] = p.x; sparkPos[k * 3 + 1] = p.y; sparkPos[k * 3 + 2] = p.z;
@@ -1080,7 +1093,7 @@ const tell = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 5, 1, true),
   new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, opacity: 0.4, depthWrite: false, fog: false }));
 tell.visible = false; tell.frustumCulled = false; scene.add(tell);
 function updateTell() {
-  const on = bot.charge > 0 && bot.alive && state === 'play' && S.botRailTell !== false;
+  const on = bot.charge > 0 && bot.alive && live() && S.botRailTell !== false;
   tell.visible = on; if (!on) return;
   botEyeRay();
   const end = _bo.addScaledVector(_bd, rayWorld(_bo, _bd, 120)), from = botMuzzle(_bmz), len = from.distanceTo(end), k = 1 - bot.charge / (bot.chargeMax || 0.5);
@@ -1097,7 +1110,7 @@ botBeam.visible = false; botBeam.frustumCulled = false;
 scene.add(botBeam);
 const _yUp = new THREE.Vector3(0, 1, 0), _bdir = new THREE.Vector3();
 function updateBotBeam() {
-  const on = bot.beamOn && bot.alive && state === 'play';
+  const on = bot.beamOn && bot.alive && live();
   botBeam.visible = on && S.enemyBeamVis !== false;
   if (!on) return;
   botEyeRay();
@@ -1111,11 +1124,12 @@ function updateBotBeam() {
   botBeam.position.copy(from).lerp(end, 0.5);
   botBeam.scale.set(0.8 + Math.random() * 0.4, len, 0.8 + Math.random() * 0.4);
   botBeam.quaternion.setFromUnitVectors(_yUp, _bdir.copy(end).sub(from).normalize());
-  if (tw < BEAM_RANGE && tp >= tw && Math.random() < 0.4) wallSparks(end, 1, 2);
+  if (state === 'play' && tw < BEAM_RANGE && tp >= tw && Math.random() < 0.4) wallSparks(end, 1, 2); // in a replay the recorded ones are shown
 }
 
 const updateBotModel = ((anim) => (dt, b = BOT) => anim(dt, b))(createAnimator({
-  MAXSPEED, sfx: { botStep: (...a) => sfx.botStep(...a), botLand: (...a) => sfx.botLand(...a), botJet: (...a) => sfx.botJet(...a) },
+  // a replay plays the recorded sounds instead
+  MAXSPEED, sfx: { botStep: (p, k) => { if (state !== 'replay') sfx.botStep(p, k); }, botLand: (p, k) => { if (state !== 'replay') sfx.botLand(p, k); }, botJet: (p) => { if (state !== 'replay') sfx.botJet(p); } },
   targetOf: () => player.rpos, scale: (b) => (b === BOT ? botK() : 1),
 }));
 
@@ -1130,12 +1144,14 @@ const hud = {
   feed: document.getElementById('feed'), dmg: document.getElementById('dmgLayer'), cross: document.getElementById('crosshair'),
 };
 function feed(msg) {
+  if (tap) tap.event(EV.FEED, 1, tap.text(String(msg)));
   const d = document.createElement('div'); d.textContent = msg; hud.feed.prepend(d);
   setTimeout(() => d.remove(), 3100);
 }
 let hitmarkT = 0;
 const dmgAccum = { v: 0, t: 0, el: null };
 function showDamage(amount, worldPos, big) {
+  if (tap) tap.event(EV.DMG, 5, worldPos.x, worldPos.y, worldPos.z, big ? 1 : 0, tap.text(String(amount)));
   if (S.dmgNums === false) return;
   const p = worldPos.clone().project(camera);
   if (p.z > 1) return;
@@ -1192,7 +1208,7 @@ const DEATH_TIME = 1.5;
 function startDeath(msg) {
   deathT = DEATH_TIME; player.hp = 0; player.vel.x *= 0.3; player.vel.z *= 0.3;
   firing = false; beamLatched = false; syncFireBtn();
-  document.getElementById('deathMsg').textContent = msg;
+  document.getElementById('deathMsg').textContent = msg; if (tap) tap.event(EV.DEATH, 1, tap.text(String(msg)));
   document.getElementById('deathOv').classList.add('on'); hudEl.classList.add('dead');
 }
 function damagePlayer(dmg, src) {
@@ -1319,21 +1335,27 @@ function weaponStep(dt) {
     } else wallSparks(end, 10, 3);
   }
 }
+const beamEnd = new THREE.Vector3(); let beamShown = false;
 function updateBeamVisual() {
   const on = firing && player.weapon === 'beam' && player.hp > 0 && (!run || run.phase === 'go');
   // "Show my beam" off hides only the visual; sound, sparks and damage stay
   beamMesh.visible = on && S.beamVis !== false;
-  if (beamGain) beamGain.gain.setTargetAtTime(on ? 0.05 : 0, actx.currentTime, 0.02);
+  if (beamGain && sndT === null) beamGain.gain.setTargetAtTime(on && !rp.quiet ? 0.05 : 0, actx.currentTime, 0.02);
+  beamShown = on;
   if (!on) return;
-  eyeRay();
-  const tw = rayWorld(_o, _d, BEAM_RANGE);
-  const tb = (run && run.sc.kind === 'orbs' ? training.rayTargets(_o, _d, tw) : shotTarget(_o, _d, tw));
-  const end = _o.clone().addScaledVector(_d, Math.min(tw, tb));
+  let tw = BEAM_RANGE, tb = Infinity;
+  if (state !== 'replay') {
+    eyeRay();
+    tw = rayWorld(_o, _d, BEAM_RANGE);
+    tb = (run && run.sc.kind === 'orbs' ? training.rayTargets(_o, _d, tw) : shotTarget(_o, _d, tw));
+    beamEnd.copy(_o).addScaledVector(_d, Math.min(tw, tb));
+  }
+  const end = beamEnd;
   _m.copy(muzzleLocal); camera.localToWorld(_m);
   const len = _m.distanceTo(end);
   beamMesh.position.copy(_m).lerp(end, 0.5);
   beamMesh.scale.set(0.8 + Math.random() * 0.4, len, 0.8 + Math.random() * 0.4);
-  beamMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(_m).normalize());
+  beamMesh.quaternion.setFromUnitVectors(_yUp, _bdir.copy(end).sub(_m).normalize());
   if (tw < BEAM_RANGE && tb >= tw && Math.random() < 0.5) wallSparks(end, 1, 2);
 }
 
@@ -1602,6 +1624,7 @@ const training = createTraining({
     _m.copy(muzzleLocal); camera.localToWorld(_m); addTrail(_m.clone(), end, FX.railColor, true);
     blip(900, 0.05, 'square', 0.05, 0.5); emit('shot', { weapon: 'rail', scenario: true });
   },
+  onMsg: (t) => { if (tap) tap.event(EV.MSG, 1, tap.text(String(t))); }, newRun: () => { if (ctx.replay) ctx.replay.cut(); },
   audioInit, leaveNet: () => { if (NET) NET.leave(); }, // training is offline: leave the online match first
   loadMap: (id) => { if (loadedMap !== id) { buildMap(id); loadedMap = id; } },
   botActive: (on) => {
@@ -1635,6 +1658,7 @@ let match = { mode: 'endless', t: 0, over: false };
 function resetMatch() {
   match = { mode: MATCH[S.matchMode] ? S.matchMode : 'endless', t: 0, over: false };
   player.kills = player.deaths = player.beamShots = player.beamHits = player.railShots = player.railHits = 0; dmgTaken = 0;
+  if (ctx.replay) ctx.replay.cut(); // a new match is a new recording
   ai.resetAdapt();
 }
 function matchCheck(force) {
@@ -1684,8 +1708,10 @@ function importConfig(text) {
 
 // ------------------------------------------------------------------ menu / state
 let state = 'menu';
+const live = () => state === 'play' || state === 'replay'; // the match is on screen
 const menuEl = document.getElementById('menu'), hudEl = document.getElementById('hud');
 function openMenu() {
+  if (state === 'replay') { ctx.replay.back(); return; } // Back and Esc leave the replay
   if (editing) { editing = false; touchEl.classList.remove('editing'); }
   if (run) { endRun(); results(false); }
   state = 'menu'; tapReq = 0; firing = false; beamLatched = false; syncFireBtn(); jumpHeld = false; stick = null; updateStick(); lookPointers.clear();
@@ -1936,6 +1962,7 @@ let bench = false, waitMs = 0; // speed test running; ms spent waiting for the G
 const vsyncOn = () => S.vsync && !bench;
 const frameLimit = () => { if (bench) return 0; const lim = +S.fpsLimit || 0; return state === 'play' ? lim : lim ? Math.min(lim, 120) : 120; };
 function scheduleFrame() {
+  if (state === 'replay') { if (!ctx.replay.busy()) requestAnimationFrame(replayEntry); return; } // paced by the display, see replay.js
   if (document.hidden) { requestAnimationFrame(loopEntry); return; } // paused while hidden
   if (vsyncOn()) { requestAnimationFrame(loopEntry); return; }
   const lim = frameLimit();
@@ -1946,6 +1973,22 @@ function scheduleFrame() {
   loopChan.port2.postMessage(0);
 }
 loopChan.port1.onmessage = () => loopEntry();
+// replay: the display's own clock decides, a picture is drawn when the next one is due
+function replayEntry(ts) {
+  if (state !== 'replay') { lastT = performance.now(); nextDue = 0; loopEntry(); return; }
+  if (gpuFences.length) dropFences();
+  const dt = ctx.replay.busy() ? -1 : ctx.replay.tick(ts);
+  if (dt >= 0) drawReplay(dt);
+  scheduleFrame();
+}
+let replayLast = 0;
+function drawReplay(dt, after) { // dt: replay seconds since the picture before
+  const now = performance.now(), raw = Math.min(1, (now - replayLast) / 1000); replayLast = now;
+  renderCount++;
+  try { present(dt, rp.clock, raw); if (after) after(); } catch (e) { console.error(e); }
+  if (nativeGL) { nativeGL.endFrame(true); if (nativeGL.error()) { nativeFailed(nativeGL.error()); return false; } }
+  return true;
+}
 let waitFrom = 0;
 function loopEntry() {
   // VSync off: at most MAX_IN_FLIGHT frames queued on the GPU. Without this the page
@@ -2019,7 +2062,7 @@ function updateHud(dt, now) {
   dmgDirT = Math.max(0, dmgDirT - dt);
   const dOn = dmgDirT > 0 && S.dmgDir !== false && !run;
   if (dOn) {
-    const src = NET ? NET.dmgFrom : bot.rpos;
+    const src = state === 'replay' ? rp.src : NET ? NET.dmgFrom : bot.rpos;
     const rel = Math.atan2(-(src.x - player.rpos.x), -(src.z - player.rpos.z)) - player.yaw;
     sty(hud.dmgDirI, 'transform', 'rotate(' + (-rel).toFixed(3) + 'rad)');
   }
@@ -2100,20 +2143,33 @@ function frame(now) {
     camTilt += (-Math.max(-1.3, Math.min(1.3, lat)) * S.strafeTilt * Math.PI / 180 - camTilt) * Math.min(1, dt * 9);
     camera.rotation.set(player.pitch, player.yaw, camTilt);
   }
-  vm.visible = deathT <= 0;
-  ctx.viewmodel.update(dt, now);
-
+  present(dt, now, rawDt);
+}
+function moveModels(dt) {
   if (bot.model) updateBotModel(dt);
-  updateBotBeam();
-  updateTell();
-  updateBeamVisual();
+  for (const e of rp.ents.values()) if (e.model.g.visible) updateBotModel(dt, e);
+}
+function fadeFx(dt) {
   updateSparks(dt);
   for (let i = trails.length - 1; i >= 0; i--) {
     const t = trails[i]; t.t += dt;
     t.m.material.opacity = 0.9 * (1 - t.t / t.life);
     if (t.t >= t.life) { scene.remove(t.m); t.m.geometry.dispose(); t.m.material.dispose(); trails.splice(i, 1); }
   }
+}
+// everything that is drawn, from the current state: the match and the replay share this
+function present(dt, now, rawDt) {
+  vm.visible = deathT <= 0;
+  ctx.viewmodel.update(dt, now);
 
+  moveModels(dt);
+  for (const e of rp.ents.values()) if (e.model.g.visible) ctx.netFx.beam(e);
+  updateBotBeam();
+  updateTell();
+  updateBeamVisual();
+  fadeFx(dt);
+
+  if (state === 'play' && ctx.replay) ctx.replay.record(dt);
   emit('frame', dt, now, state);
   ctx.render(dt);
   if (dashBtn) { const rdy = player.dashReady && player.dashCd <= 0; if (rdy !== dashBtnRdy) { dashBtnRdy = rdy; dashBtn.classList.toggle('cd', !rdy); } }
@@ -2121,14 +2177,132 @@ function frame(now) {
   // HUD: at most 125 updates a second, the display cannot show more
   hudT += dt;
   if (state === 'play' && hudT >= 0.0079) updateHud(hudT, now);
+  else if (state === 'replay' && !fixedSize) updateHud(dt, now);
   if (hudT >= 0.0079) hudT = 0;
   fpsN++; fpsT += rawDt;
   if (fpsT >= 0.5) {
     measuredFps = fpsN / fpsT; fpsN = 0; fpsT = 0;
-    if (state === 'play' && !bench) dynResUpdate(measuredFps);
+    if (live() && !bench && !fixedSize) dynResUpdate(measuredFps);
     hud.fps.textContent = Math.round(measuredFps) + ' fps' + (dynScale < 1 ? ' · ' + Math.round(dynScale * 100) + '%' : '');
   }
 }
+
+// ------------------------------------------------------------------ replay support (replay.js decides, this moves the real scene)
+const rp = {
+  ents: new Map(), src: { x: 0, z: 0 }, quiet: false, clock: 0, saved: null, tgts: [], geo: null,
+  setTap: (t) => { tap = t; },
+  // write the state of this frame into o (layout in replaycore.js), returns its length
+  capture(o) {
+    const p = player, c = camera.position, r = camera.rotation;
+    o[RC.X] = c.x; o[RC.Y] = c.y; o[RC.Z] = c.z; o[RC.PITCH] = r.x; o[RC.YAW] = r.y; o[RC.ROLL] = r.z; o[RC.FOV] = camera.fov / baseFov;
+    o[RC.PX] = p.rpos.x; o[RC.PY] = p.rpos.y; o[RC.PZ] = p.rpos.z; o[RC.VX] = p.vel.x; o[RC.VY] = p.vel.y; o[RC.VZ] = p.vel.z; o[RC.HP] = p.hp; o[RC.RAILCD] = p.railCd;
+    o[RC.FLAGS] = (p.weapon === 'rail' ? RF.RAIL : 0) | (p.onGround ? RF.GROUND : 0) | (beamShown ? RF.BEAM : 0) | (deathT > 0 ? RF.DEAD : 0) | (run ? RF.RUN : 0);
+    o[RC.KILLS] = p.kills; o[RC.DEATHS] = p.deaths; o[RC.BS] = p.beamShots; o[RC.BH] = p.beamHits; o[RC.RS] = p.railShots; o[RC.RH] = p.railHits;
+    o[RC.HITMARK] = hitmarkT; o[RC.DEATHT] = deathT; o[RC.HURT] = hurtFlash; o[RC.DMGDIR] = dmgDirT;
+    const src = NET ? NET.dmgFrom || p.rpos : bot.rpos; o[RC.SRCX] = src.x; o[RC.SRCZ] = src.z;
+    o[RC.MATCHT] = match.t; let pm = 0; for (let i = 0; i < pickups.length && i < 23; i++) if (pickups[i].m.visible) pm |= 1 << i; o[RC.PICK] = pm;
+    o[RC.BX] = beamEnd.x; o[RC.BY] = beamEnd.y; o[RC.BZ] = beamEnd.z; o[RC.SIM] = simTime;
+    if (run) training.hudState(o, RC.RTIME, RC.RSCORE, RC.RCOUNT, RC.RPHASE); else o[RC.RTIME] = o[RC.RSCORE] = o[RC.RCOUNT] = o[RC.RPHASE] = 0;
+    let n = CORE + 1, k = 0;
+    if (NET) { for (const e of NET.all()) if (k < MAX_ENT && e.model.g.visible) { this.ent(o, n, e, e.id); n += ENT; k++; } } else if (bot.model.g.visible) { this.ent(o, n, bot, 0); n += ENT; k++; }
+    o[CORE] = k; const at = n++; k = 0;
+    if (run) for (const t of training.targets) { if (k >= MAX_TGT) break; const q = t.m.position, m = t.m.material; o[n] = t.rid; o[n + 1] = q.x; o[n + 2] = q.y; o[n + 3] = q.z; o[n + 4] = t.r; o[n + 5] = m.color.getHex(); o[n + 6] = m.emissiveIntensity; n += TGT; k++; }
+    o[at] = k; return n;
+  },
+  ent(o, n, e, id) {
+    const m = e.model, p = e.rpos, v = e.vel;
+    o[n] = id; o[n + 1] = p.x; o[n + 2] = p.y; o[n + 3] = p.z; o[n + 4] = v.x; o[n + 5] = v.y; o[n + 6] = v.z; o[n + RE.YAW] = e.yaw; o[n + RE.AIMYAW] = e === bot ? e.aimYaw : e.yaw; o[n + RE.AIMPITCH] = e.aimPitch || 0;
+    o[n + RE.HP] = e.hp; o[n + RE.CHARGE] = e.charge || 0; o[n + RE.CHARGEMAX] = e.chargeMax || 0;
+    o[n + RE.FLAGS] = (e.alive ? REF.ALIVE : 0) | (e.onGround ? REF.GROUND : 0) | (e.beamOn ? REF.BEAM : 0) | (e.weapon === 'rail' ? REF.RAIL : 0) | (m.flinchHead ? REF.HEADFLINCH : 0) | (m.deathHead ? REF.DEATHHEAD : 0) | (m.deathSide > 0 ? REF.DEATHRIGHT : 0) | (m.deathType || 0) * REF.TYPE;
+    o[n + RE.FLINCH] = m.flinch || 0; o[n + RE.RECOIL] = m.recoil || 0; o[n + RE.DASH] = m.dash || 0; o[n + RE.DEAD] = m.dead; o[n + RE.SPAWN] = m.spawn === undefined ? 1 : m.spawn; o[n + RE.TAUNT] = m.taunt || 0; o[n + RE.SIDE] = m.flinchSide || 0;
+  },
+  // what identifies the match being played
+  info: () => ({ map: currentMapName, name: (MAP_INFO[currentMapName] || {}).name || currentMapName, mode: NET ? 'online' : run ? 'drill' : 'duel', limit: match.mode, run: run ? { id: run.id, name: run.sc.name, kind: run.sc.kind, rounds: run.sc.rounds || 0, unit: run.sc.unit || '' } : null, kills: player.kills, deaths: player.deaths, score: run ? training.finalScore(run) : null }),
+
+  // ---- put a recorded match on screen. The match that was paused is put aside and comes back untouched
+  enter(meta) {
+    audioInit();
+    const grab = (o) => { const s = {}; for (const k in o) s[k] = o[k] && o[k].isVector3 ? o[k].clone() : o[k]; return s; };
+    this.saved = { state, player: grab(player), bot: grab(bot), model: grab(bot.model), shown: bot.model.g.visible, run, match, deathT, hitmarkT, hurtFlash, dmgDirT, simTime, map: currentMapName, pk: pickups.map((p) => p.t), cls: hudEl.className, fov: camera.fov };
+    state = 'replay'; firing = false; tapReq = 0; fovKick = 0;
+    for (const t of training.targets) t.m.visible = false;
+    if (currentMapName !== meta.map) buildMap(meta.map);
+    run = meta.run ? { id: 'replay', sc: { kind: meta.run.kind }, phase: 'go' } : null; match = { mode: MATCH[meta.limit] ? meta.limit : 'endless', t: 0, over: false };
+    menuEl.classList.add('hidden'); touchEl.classList.add('hidden'); hudEl.classList.remove('hidden', 'dead', 'netTouch');
+    hudEl.classList.toggle('training', !!run); hudEl.classList.toggle('duel', !!run && run.sc.kind === 'duel');
+    training.hideResults(); if (run) training.hudName(meta.run.name);
+    if (document.pointerLockElement) document.exitPointerLock();
+    refreshHitbox(); resize(); emit('replayStart');
+  },
+  leave() {
+    const s = this.saved; if (!s) return; this.saved = null; this.clear();
+    const put = (o, q) => { for (const k in q) if (q[k] && q[k].isVector3) o[k].copy(q[k]); else o[k] = q[k]; };
+    if (currentMapName !== s.map) buildMap(s.map);
+    const hb = bot.hitbox; put(player, s.player); put(bot, s.bot); bot.hitbox = hb; put(bot.model, s.model); bot.model.g.visible = s.shown; bot.model.snap = null;
+    run = s.run; match = s.match; deathT = s.deathT; hitmarkT = s.hitmarkT; hurtFlash = s.hurtFlash; dmgDirT = s.dmgDirT; simTime = s.simTime; firing = false; beamShown = false;
+    pickups.forEach((p, i) => { if (s.pk[i] !== undefined) p.t = s.pk[i]; p.m.visible = !(p.t > 0) && !!S.pickups; });
+    for (const e of this.ents.values()) { scene.remove(e.model.g); scene.remove(e.beam); if (e.label) { e.label.material.map.dispose(); e.label.material.dispose(); } e.model.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); } this.ents.clear();
+    for (const m of this.tgts) { scene.remove(m); m.material.dispose(); } this.tgts.length = 0;
+    for (const t of training.targets) t.m.visible = true;
+    beamMesh.visible = botBeam.visible = tell.visible = false; if (beamGain && actx) beamGain.gain.value = 0;
+    document.getElementById('deathOv').classList.toggle('on', deathT > 0); training.hudMsg('', '');
+    hudEl.className = s.cls; hudEl.classList.add('hidden');
+    fixedSize = null; state = s.state; lastT = performance.now(); acc = 0; hudT = 0; resize();
+    if (state === 'results') training.showResults(); else menuEl.classList.remove('hidden');
+  },
+  // effects end at once (seek, leaving)
+  clear() {
+    for (const t of trails) { scene.remove(t.m); t.m.geometry.dispose(); t.m.material.dispose(); } trails.length = 0;
+    sparkLife.fill(0); for (let i = 0; i < SPARKS; i++) sparkPos[i * 3 + 1] = -999; sparkGeo.attributes.position.needsUpdate = true;
+    hud.dmg.textContent = ''; dmgAccum.el = null; hud.feed.textContent = '';
+  },
+  apply(d, meta, dt = 0) {
+    const p = player, f = d[RC.FLAGS];
+    p.rpos.set(d[RC.PX], d[RC.PY], d[RC.PZ]); p.pos.copy(p.rpos); p.prev.copy(p.rpos); p.vel.set(d[RC.VX], d[RC.VY], d[RC.VZ]);
+    p.yaw = d[RC.YAW]; p.pitch = d[RC.PITCH]; p.hp = d[RC.HP]; p.railCd = d[RC.RAILCD]; p.weapon = f & RF.RAIL ? 'rail' : 'beam'; p.onGround = !!(f & RF.GROUND);
+    p.kills = d[RC.KILLS]; p.deaths = d[RC.DEATHS]; p.beamShots = d[RC.BS]; p.beamHits = d[RC.BH]; p.railShots = d[RC.RS]; p.railHits = d[RC.RH];
+    camera.position.set(d[RC.X], d[RC.Y], d[RC.Z]); camera.rotation.set(d[RC.PITCH], d[RC.YAW], d[RC.ROLL]);
+    const fov = baseFov * d[RC.FOV]; if (Math.abs(camera.fov - fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    if (deathT > 0 !== d[RC.DEATHT] > 0) { document.getElementById('deathOv').classList.toggle('on', d[RC.DEATHT] > 0); hudEl.classList.toggle('dead', d[RC.DEATHT] > 0); }
+    deathT = d[RC.DEATHT]; hitmarkT = d[RC.HITMARK]; hurtFlash = d[RC.HURT]; dmgDirT = d[RC.DMGDIR]; this.src.x = d[RC.SRCX]; this.src.z = d[RC.SRCZ]; match.t = d[RC.MATCHT];
+    firing = !!(f & RF.BEAM); beamEnd.set(d[RC.BX], d[RC.BY], d[RC.BZ]); simTime = d[RC.SIM];
+    for (const pd of pads) pd.ring.position.y = pd.y + 0.4 + Math.sin(simTime * 6) * 0.15;
+    for (let i = 0; i < pickups.length && i < 23; i++) { const k = pickups[i]; k.m.visible = !!(d[RC.PICK] >> i & 1); k.m.rotation.y = simTime * 2; k.m.position.y = k.y + 0.8 + Math.sin(simTime * 3 + k.x) * 0.12; }
+    if (run) training.hudReplay(meta.run, d[RC.RTIME], d[RC.RSCORE], d[RC.RCOUNT], d[RC.RPHASE]);
+    let n = CORE, k = d[n++], botIn = false; for (const e of this.ents.values()) e.in = false;
+    for (; k > 0; k--, n += ENT) {
+      const id = d[n]; let e = bot; if (id) e = this.ents.get(id) || this.foe(id); else botIn = true; e.in = true;
+      const m = e.model, g = d[n + RE.FLAGS];
+      e.rpos.set(d[n + 1], d[n + 2], d[n + 3]); e.pos.copy(e.rpos); e.prev.copy(e.rpos); e.vel.set(d[n + 4], d[n + 5], d[n + 6]); e.yaw = d[n + RE.YAW]; e.aimYaw = d[n + RE.AIMYAW]; e.aimPitch = d[n + RE.AIMPITCH];
+      e.hp = d[n + RE.HP]; e.charge = d[n + RE.CHARGE]; e.chargeMax = d[n + RE.CHARGEMAX]; e.alive = !!(g & REF.ALIVE); e.onGround = !!(g & REF.GROUND); e.beamOn = !!(g & REF.BEAM); e.weapon = g & REF.RAIL ? 'rail' : 'beam';
+      if (e.alive && m.dead >= 0) m.footYaw = undefined;
+      m.flinchHead = !!(g & REF.HEADFLINCH); m.deathHead = !!(g & REF.DEATHHEAD); m.deathSide = g & REF.DEATHRIGHT ? 1 : -1; m.deathType = Math.floor(g / REF.TYPE);
+      m.flinch = d[n + RE.FLINCH]; m.recoil = d[n + RE.RECOIL]; m.dash = d[n + RE.DASH]; m.dead = d[n + RE.DEAD] < 0 ? -1 : Math.max(0, d[n + RE.DEAD] - dt); // the animator adds dt again
+      m.spawn = d[n + RE.SPAWN]; m.taunt = d[n + RE.TAUNT]; m.flinchSide = d[n + RE.SIDE];
+      m.g.visible = true;
+    }
+    if (!botIn) { bot.model.g.visible = false; bot.alive = false; bot.beamOn = false; bot.charge = 0; }
+    for (const e of this.ents.values()) { if (!e.in) { e.model.g.visible = false; e.beam.visible = false; } if (e.label) { e.label.visible = e.in && e.alive; e.label.position.set(e.rpos.x, e.rpos.y + 2.12, e.rpos.z); } }
+    k = d[n++];
+    for (let i = 0; i < Math.max(k, this.tgts.length); i++) {
+      let m = this.tgts[i]; if (i >= k) { m.visible = false; continue; }
+      if (!m) { this.geo = this.geo || new THREE.SphereGeometry(1, 24, 18); m = this.tgts[i] = new THREE.Mesh(this.geo, new THREE.MeshLambertMaterial({ color: 0xffffff })); scene.add(m); }
+      m.visible = true; m.position.set(d[n + 1], d[n + 2], d[n + 3]); m.scale.setScalar(d[n + 4]); m.material.color.setHex(d[n + 5]); m.material.emissive.setHex(d[n + 5]); m.material.emissiveIntensity = d[n + 6]; n += TGT;
+    }
+  },
+  foe(id) { // an online opponent in a replay
+    const e = { id, pos: new THREE.Vector3(), rpos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, aimPitch: 0, alive: true, has: true, hp: 0, weapon: 'beam', beamOn: false, onGround: true, model: makeBotModel(), hitbox: null, hbKey: '', look: '', beam: botBeam.clone(), label: null };
+    e.beam.visible = false; e.beam.frustumCulled = false; scene.add(e.model.g); scene.add(e.beam); this.ents.set(id, e); ctx.netFx.look(e); return e;
+  },
+  draw: drawReplay, step: (dt) => { ctx.viewmodel.update(dt, rp.clock); moveModels(dt); fadeFx(dt); },
+  setSize: (o) => { fixedSize = o; resize(); },
+  loop: () => scheduleFrame(),
+  // sound for a video: the same functions write into an offline context
+  offline(off, out) { this.liveSound = [actx, master, stepBuf]; actx = off; master = out; sndT = 0; },
+  offlineAt: (t) => { sndT = t; },
+  online() { [actx, master, stepBuf] = this.liveSound; sndT = null; },
+  blip, noiseBurst, stepSound, addTrail, emitSparks, showDamage, feed,
+};
 
 // ------------------------------------------------------------------ module context
 // The contract every module (maps.js, graphics.js, crosshair.js, viewmodel.js,
@@ -2178,6 +2352,7 @@ const ctx = {
   botModel: () => bot.model,
   // online play (net.js). setNet(adapter) enters online mode, setNet(null) leaves it.
   setNet: (n) => { NET = n; }, getNet: () => NET,
+  clock: () => (state === 'replay' ? rp.clock : performance.now()), isLive: () => live(), rp,
   startGame, openMenu, displayHz, training, botK, isFiring: () => firing, beamInRun: () => !!run && runBeam() && run.phase === 'go', rayWorld, renderCount: () => renderCount, waitMs: () => waitMs, setBench: (v) => { bench = !!v; freezeBot = bench; }, isBench: () => bench,
   getNet: () => NET,
   net: {
@@ -2187,6 +2362,7 @@ const ctx = {
     // build the match map and drop into it; the bot sits out while online
     enterMap(name) {
       endRun(); results(false);
+      if (ctx.replay) ctx.replay.cut();
       buildMap(MAPS[name] ? name : 'courtyard'); loadedMap = '@net:' + name;
       player.kills = player.deaths = player.beamShots = player.beamHits = player.railShots = player.railHits = 0;
       bot.alive = false; bot.respawn = 1e9; bot.beamOn = false; if (bot.model) { bot.model.g.visible = false; bot.model.dead = -1; }
@@ -2202,7 +2378,7 @@ const ctx = {
   stats: STATS, scenarios: SCENARIOS,
 };
 window.__aimyardCtx = ctx;
-for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench], ['coach', ModCoach]]) {
+for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench], ['replay', ModReplay], ['coach', ModCoach]]) {
   try { if (mod.init) mod.init(ctx); } catch (e) { console.error('module ' + name + ' failed to init', e); }
 }
 if (!MAPS[S.map] || (MAP_INFO[S.map] && MAP_INFO[S.map].hidden)) S.map = 'courtyard';
@@ -2221,6 +2397,7 @@ scheduleFrame();
 
 // test hook for automated screenshots
 window.__aimyard = {
+  appPause: () => { if (state === 'replay') ctx.replay.pause(); else openMenu(); },
   scene, camera, THREE, getCtx: () => ctx, getWorld: () => worldGroup, getLights: () => ({ hemi, sun }), MAP_INFO, mapIds: () => Object.keys(MAPS), buildMap, getMapFogLive: () => scene.fog,
   setMove: (f, s) => { testMove.f = f; testMove.s = s; }, dash: () => { dashReq = true; },
   // run n physics ticks synchronously with the current inputs (for traversal tests)

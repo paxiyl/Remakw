@@ -105,3 +105,14 @@ default settings.
 - `coach.js` is pure (runs in Node); `coachui.js` hooks `frame` and `aimShot { rail, hit, run }`. Its report must only
   claim what was measured; new findings need a simulated player with that fault in `tools/coachtest.mjs`.
 - HUD writes go through `txt / sty / cls` in game.js: an unchanged value must not touch the page.
+
+## 3.6 modules
+- `replaycore.js` is pure data: `Recorder`, `Reader`, `pack()/unpack()`. `replay.js` owns the player, `replayvideo.js` the
+  export. In `game.js`, `rp` captures one sample (`rp.capture`) and draws one (`rp.apply`, `rp.step`).
+- `getState() === 'replay'` while watching. The match behind it stays as it was; use `ctx.isLive()` for "play or replay" and
+  `ctx.clock()` instead of `performance.now()` for anything that is animated, or videos will show it at the wrong speed.
+- Never re-emit counted events (`hit`, `shot`, `kill` ...) in a replay: XP, statistics and the coach would count them again.
+  Effects listen to `r:hit`, `r:shot`, `r:dash` and `r:playerJump` as well.
+- New things that should be in replays need a value in the sample (`C`, `E`, `EV` in `replaycore.js`; raise the file
+  version) and a line in `rp`. `capture` must not allocate: it runs in every frame of the match.
+- App only: `vidStart(json)`, `vidAudio(base64)`, `vidEnd()`, `vidState()`, `vidCancel()`, `vidOpen(share)`, `displayFps(n)`.

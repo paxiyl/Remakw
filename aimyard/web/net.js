@@ -48,7 +48,7 @@ const adapter = {
     }
     return best;
   },
-  foes: () => [...remotes.values()].filter((e) => e.alive && e.has),
+  foes: () => [...remotes.values()].filter((e) => e.alive && e.has), all: () => remotes.values(),
   spawned() { spT = nowMs(); send({ t: 'sp' }); },
   hit(o, d, tmax) {
     let best = tmax; lastHit = null;
@@ -197,7 +197,7 @@ function sampleRemote(e, t) {
   return true;
 }
 function updateRemoteBeam(e) {
-  const on = e.beamOn && e.alive && e.has && ctx.getState() === 'play';
+  const on = e.beamOn && e.alive && e.has && ctx.isLive();
   e.beam.visible = on && S.enemyBeamVis !== false;
   if (!on) return;
   _bo.set(e.rpos.x, e.rpos.y + 1.5, e.rpos.z);
@@ -214,7 +214,7 @@ function updateRemoteBeam(e) {
   e.beam.position.copy(_mz).lerp(end, 0.5);
   e.beam.scale.set(0.8 + Math.random() * 0.4, len, 0.8 + Math.random() * 0.4);
   e.beam.quaternion.setFromUnitVectors(_up, _a.copy(end).sub(_mz).normalize());
-  if (tw < R && tp >= tw && Math.random() < 0.4 && S.wallFx !== false) N.emitSparks(end, 1, 2);
+  if (ctx.getState() === 'play' && tw < R && tp >= tw && Math.random() < 0.4 && S.wallFx !== false) N.emitSparks(end, 1, 2);
 }
 
 // ------------------------------------------------------------------ messages from the host
@@ -813,6 +813,7 @@ export function init(c) {
 
   buildTab();
   ctx.on('frame', onFrame);
+  ctx.netFx = { beam: updateRemoteBeam, look: (e) => { syncHitbox(e); syncLook(e); } }; // replays of online matches
   ctx.on('shot', (d) => { if (d.weapon === 'beam') lastBeamShot = nowMs(); });
   ctx.on('dash', (d) => { if (d.who === 'player') dashCount = (dashCount + 1) % 1000; });
   ctx.on('menuOpen', () => {

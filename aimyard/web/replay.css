@@ -1,0 +1,34 @@
+/* Replay player, list and video dialog (loaded by replay.js) */
+#rpBar { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; justify-content: space-between; touch-action: none; }
+#rpBar .rpTop, #rpBar .rpBot { background: rgba(7,11,15,.82); padding: 6px max(12px, env(safe-area-inset-left)); transition: opacity .15s; }
+#rpBar.away .rpTop, #rpBar.away .rpBot { opacity: 0; pointer-events: none; }
+#rpBar .rpTop { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+#rpName { color: #46e6f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rpInfo { margin-left: auto; opacity: .75; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#rpBar .rpLine { display: flex; align-items: center; gap: 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+#rpTrack { position: relative; flex: 1; height: 34px; touch-action: none; }
+#rpTrack::before, #rpFill { content: ""; position: absolute; left: 0; top: 14px; height: 6px; border-radius: 3px; }
+#rpTrack::before { right: 0; background: rgba(255,255,255,.2); } #rpFill { background: #46e6f0; }
+#rpKnob { position: absolute; top: 9px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; }
+#rpMarks i { position: absolute; top: 3px; width: 3px; height: 8px; margin-left: -1px; background: #ffc94d; } #rpMarks i.d { background: #ff6a5a; top: 23px; }
+.rpRow { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.rpRow button { padding: 5px 9px; min-height: 36px; font-size: 13px; letter-spacing: .02em; }
+#rpPlay { min-width: 66px; } #rpVid { margin-left: auto; }
+.rpSet { display: inline-flex; align-items: center; gap: 4px; } .rpSet small { font-size: 10px; letter-spacing: .1em; opacity: .65; margin: 0 2px 0 7px; }
+.rpSet .sel, #rpHud.sel { background: rgba(70,230,240,.16); }
+.rpNoHud #hud { display: none; }
+/* the live level bar and fps counter are not part of the match; the HUD makes room while the controls are up */
+body.rpOn #pgHud, body.rpOn #fps { display: none !important; }
+body.rpOn:has(#rpBar:not(.away)) :is(#score, #health, #weapons, #matchInfo, #runbar, #speedo, #feed) { opacity: 0; }
+button:disabled { opacity: .45; }
+#rpList, #rpVideo { position: fixed; inset: 0; z-index: 80; background: rgba(5,8,12,.985); overflow-y: auto; touch-action: pan-y; }
+.rpPanel { zoom: var(--ui); width: min(820px, 96%); margin: 0 auto; padding: 8px 12px 24px; }
+.rpHead { display: flex; align-items: center; justify-content: space-between; } .rpHead h2 { margin: 0; font-size: 21px; font-style: italic; letter-spacing: .05em; color: #46e6f0; }
+.rpHead > span { display: flex; gap: 8px; }
+.rlRow { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.08); } .rlRow > div { flex: 1; min-width: 0; }
+.rlRow b { display: block; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rlRow small { opacity: .65; font-size: 12px; }
+.rlRow button { padding: 6px 10px; font-size: 12.5px; letter-spacing: .02em; }
+#rpVideo .rpSet { display: flex; margin: 5px 0; } #rpVideo .rpSet small { width: 62px; margin: 0; } #rpVideo .rpSet button { padding: 5px 12px; font-size: 13px; letter-spacing: .02em; }
+#vdPc { font-size: 56px; font-weight: 900; font-style: italic; color: #46e6f0; text-align: center; font-variant-numeric: tabular-nums; }
+.vdBar { height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; margin-bottom: 10px; } .vdBar i { display: block; height: 100%; width: 0; background: #46e6f0; }
+#vdTxt { text-align: center; } #vdMsg { white-space: pre-line; line-height: 1.5; }
