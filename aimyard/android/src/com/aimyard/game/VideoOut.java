@@ -5,6 +5,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.media.MediaScannerConnection;
@@ -12,6 +13,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.Surface;
 
@@ -35,6 +37,8 @@ import java.util.concurrent.TimeUnit;
 final class VideoOut {
     final int w, h, fps;
     private final int rate, audioRate;
+    /** 0 = the phone's encoder with everything asked for, 1 = with as little as possible, 2 = Android's own software encoder. */
+    private final int way;
     private final String name;
     private final Context app;
 
@@ -51,58 +55,74 @@ final class VideoOut {
     private volatile String error = null;
     private volatile boolean cancelled = false, done = false;
     private volatile Uri shareUri;
-    private long frame = 0;
+    private volatile long frame = 0;
+    private volatile boolean soundDone = false;
+    private volatile long swapSince = 0;
+    private String noSound = null;
+
+    // What happened, for the report the player can copy when no file came out.
+    private static final StringBuilder LOG = new StringBuilder();
+    static synchronized void log(String s) { if (LOG.length() > 6000) LOG.delete(0, 2000); LOG.append(s).append('\n'); android.util.Log.i("Aimyard", s); }
+    static synchronized String report() {
+        return Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (" + Build.VERSION.SDK_INT + "), " + Build.HARDWARE + "\n" + LOG;
+    }
     /** Called when the encoder needs its surface no more. */
     Runnable onClosed = null;
 
-    VideoOut(Context c, int w, int h, int fps, int rate, int audioRate, String name) {
-        app = c.getApplicationContext(); this.w = w; this.h = h; this.fps = fps; this.rate = rate; this.audioRate = audioRate; this.name = name;
+    VideoOut(Context c, int w, int h, int fps, int rate, int audioRate, String name, int way) {
+        app = c.getApplicationContext(); this.w = w; this.h = h; this.fps = fps; this.rate = rate; this.audioRate = audioRate; this.name = name; this.way = way;
         pcm = new File(app.getCacheDir(), "replay-sound-" + System.nanoTime() + ".pcm"); // one each: a cancelled video may still be closing
     }
 
     Surface surface() { return input; }
+    /** Around the hand-over of a picture: it may wait for the encoder, but not forever. */
+    void swapping(boolean on) { swapSince = on ? SystemClock.uptimeMillis() : 0; }
     /** Time of the next picture, in nanoseconds. */
     long nextTime() { return frame++ * 1000000000L / fps; }
-    String state() { return error != null ? "!" + error : done ? "done " + name + ".mp4" : "run"; }
+    String state() { return error != null ? "!" + error : done ? "done " + name + ".mp4" + (noSound == null ? "" : " (without sound: " + noSound + ")") : soundDone ? "run" : "sound"; }
     String error() { return error; }
     Uri uri() { return shareUri; }
 
     // ------------------------------------------------------------------ start
-    private MediaFormat format(boolean tuned, int said) {
+    private MediaFormat format() {
+        // the phone may doubt that it can do this live, and it does not have to: the pictures keep their exact times whatever rate is promised here
+        int said = way == 0 ? fps : Math.min(fps, way == 1 ? 60 : 30);
         MediaFormat f = MediaFormat.createVideoFormat("video/avc", w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, (int) ((long) rate * said / fps));
         f.setInteger(MediaFormat.KEY_FRAME_RATE, said);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-        f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
-        f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
-        f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
-        if (tuned) {
+        if (way == 0) {
             f.setInteger(MediaFormat.KEY_PRIORITY, 1); // not real time
+            f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
+            f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+            f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
             f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
             f.setInteger(MediaFormat.KEY_LEVEL, (long) w * h * fps > 2100000L * 64 ? MediaCodecInfo.CodecProfileLevel.AVCLevel52 : MediaCodecInfo.CodecProfileLevel.AVCLevel42);
         }
         return f;
     }
 
+    private static MediaCodec software() throws Exception {
+        for (MediaCodecInfo c : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            String n = c.getName().toLowerCase(java.util.Locale.US);
+            if (!c.isEncoder() || !n.startsWith("c2.android.") && !n.startsWith("omx.google.")) continue;
+            for (String t : c.getSupportedTypes()) if (t.equalsIgnoreCase("video/avc")) return MediaCodec.createByCodecName(c.getName());
+        }
+        throw new Exception("no software encoder");
+    }
+
     /** Opens the encoder and the file. Returns "" or what went wrong. */
     String open() {
         try {
-            // tuned, then plain, then plain with a lower promised rate: the phone may only doubt that it can do this live, and it does
-            // not have to. The pictures keep their exact times either way.
-            for (int i = 0; ; i++) {
-                video = MediaCodec.createEncoderByType("video/avc");
-                try {
-                    video.configure(format(i == 0, i < 2 ? fps : 30), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                    input = video.createInputSurface(); video.start(); break;
-                } catch (Exception e) {
-                    closeSurface(); video.release(); video = null;
-                    if (i > 1) return "this phone cannot encode " + w + " x " + h + " at " + fps + " fps, try a smaller size or fewer fps";
-                }
-            }
+            log("video " + w + "x" + h + " " + fps + " fps, way " + way);
+            video = way == 2 ? software() : MediaCodec.createEncoderByType("video/avc");
+            log("encoder " + video.getName());
+            video.configure(format(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            input = video.createInputSurface(); video.start();
             openFile();
             pcmOut = new BufferedOutputStream(new FileOutputStream(pcm), 1 << 16);
-        } catch (Throwable t) { String m = String.valueOf(t.getMessage()); release(false); return "could not start the video: " + m; }
+        } catch (Throwable t) { fail("start", t); release(false); closeSurface(); return error; }
         writer = new Thread(new Runnable() { @Override public void run() { write(); } }, "aimyard-video");
         writer.start();
         return "";
@@ -140,8 +160,13 @@ final class VideoOut {
         cancelled = true; soundReady.countDown(); if (writer != null) writer.interrupt();
         try { if (writer != null) writer.join(4000); } catch (InterruptedException e) { /* leaving */ }
     }
-    void lost() { fail("video", new Exception("the encoder closed")); }
-    private void fail(String where, Throwable t) { if (error == null) error = where + ": " + (t.getMessage() == null ? t.toString() : t.getMessage()); }
+    void lost(int egl) { fail("video", new Exception("the encoder took no picture (EGL " + Integer.toHexString(egl) + ")")); }
+    private void fail(String where, Throwable t) {
+        String m = t.getMessage() == null || t.getMessage().trim().isEmpty() ? t.getClass().getSimpleName() : t.getMessage();
+        if (t instanceof MediaCodec.CodecException) m = ((MediaCodec.CodecException) t).getDiagnosticInfo() + " " + m;
+        log("failed at picture " + frame + ", " + where + ": " + t.getClass().getSimpleName() + " " + m);
+        if (error == null) error = where + ": " + m;
+    }
 
     // ------------------------------------------------------------------ writer thread
     private static final class Piece { byte[] d; long t; int flags; }
@@ -151,16 +176,27 @@ final class VideoOut {
         try {
             soundReady.await();
             ArrayList<Piece> snd = new ArrayList<>(); MediaFormat sf = null;
-            if (audioRate > 0 && !cancelled && pcm.length() > 0) sf = encodeSound(snd);
+            if (audioRate > 0 && !cancelled && pcm.length() > 0) {
+                // a video without sound is better than none
+                try { sf = encodeSound(snd); } catch (Exception e) { if (cancelled) throw e; noSound = String.valueOf(e.getMessage()); log("sound: " + e); snd.clear(); }
+                if (sf == null) snd.clear();
+            }
+            log("sound " + snd.size() + " pieces");
+            soundDone = true; // the pictures start now, so that nobody waits for the encoder while it is not being emptied
             MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
             int vt = -1, at = -1, si = 0;
             while (!cancelled) {
                 int i = video.dequeueOutputBuffer(bi, 100000);
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    if (vt >= 0) continue;
+                    log("first picture done");
                     vt = muxer.addTrack(video.getOutputFormat());
                     if (sf != null) at = muxer.addTrack(sf);
                     muxer.start();
-                } else if (i >= 0) {
+                } else if (i < 0) {
+                    long since = swapSince;
+                    if (since != 0 && SystemClock.uptimeMillis() - since > 12000) throw new Exception("the encoder stopped taking pictures");
+                } else {
                     ByteBuffer b = video.getOutputBuffer(i);
                     if (vt >= 0 && bi.size > 0 && (bi.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         for (; at >= 0 && si < snd.size() && snd.get(si).t <= bi.presentationTimeUs; si++) put(at, snd.get(si));
@@ -213,7 +249,7 @@ final class VideoOut {
                 else if (o >= 0) {
                     ByteBuffer b = c.getOutputBuffer(o);
                     if (bi.size > 0 && (bi.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        Piece p = new Piece(); p.d = new byte[bi.size]; b.position(bi.offset); b.get(p.d); p.t = Math.max(0, bi.presentationTimeUs); p.flags = bi.flags & ~MediaCodec.BUFFER_FLAG_END_OF_STREAM; out.add(p);
+                        Piece p = new Piece(); p.d = new byte[bi.size]; b.position(bi.offset); b.get(p.d); p.t = Math.max(out.isEmpty() ? 0 : out.get(out.size() - 1).t + 1, bi.presentationTimeUs); p.flags = bi.flags & ~MediaCodec.BUFFER_FLAG_END_OF_STREAM; out.add(p);
                     }
                     c.releaseOutputBuffer(o, false);
                     if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
@@ -232,7 +268,12 @@ final class VideoOut {
         pcm.delete();
         if (uri != null) {
             ContentResolver r = app.getContentResolver();
-            if (keep) { ContentValues v = new ContentValues(); v.put(MediaStore.Video.Media.IS_PENDING, 0); r.update(uri, v, null, null); shareUri = uri; } else try { r.delete(uri, null, null); } catch (Exception e) { /* not there */ }
+            if (keep) try {
+                ContentValues v = new ContentValues(); v.put(MediaStore.Video.Media.IS_PENDING, 0);
+                if (r.update(uri, v, null, null) < 1) throw new Exception("the gallery did not take the video");
+                shareUri = uri; log("saved as " + uri);
+            } catch (Exception e) { keep = false; fail("gallery", e); }
+            if (!keep) try { r.delete(uri, null, null); } catch (Exception e) { /* not there */ }
         } else if (file != null) {
             if (keep) {
                 final CountDownLatch l = new CountDownLatch(1);

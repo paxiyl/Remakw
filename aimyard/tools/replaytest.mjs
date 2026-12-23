@@ -1,14 +1,15 @@
-// Replay checks: node tools/replaytest.mjs PORT [OUTDIR] [jobs: truth drill roll cost video]
+// Replay checks: node tools/replaytest.mjs PORT [OUTDIR] [jobs: truth drill roll cost video fallback]
 //   PLAYWRIGHT=/path/to/playwright/index.js, a web server on web/ at PORT
 import { createRequire } from 'module'; import fs from 'fs';
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
 const [port, out = '/tmp', ...want] = process.argv.slice(2), jobs = {}; let bad = 0;
 const ok = (n, c, x = '') => { console.log((c ? 'ok   ' : 'FAIL ') + n + (x !== '' ? '  ' + x : '')); if (!c) bad++; };
 const b = await pw.chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-async function page(native) {
+async function page(native, init, arg) {
   const p = await (await b.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true, acceptDownloads: true })).newPage();
-  p.on('pageerror', (e) => { bad++; console.log('PAGE ERROR', e.stack); }); p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) { bad++; console.log('CONSOLE', m.text().slice(0, 300)); } });
+  p.on('pageerror', (e) => { bad++; console.log('PAGE ERROR', e.stack); }); p.on('console', (m) => { if (m.type() === 'error' && !/404|broken|refused|the engine stopped/.test(m.text())) { bad++; console.log('CONSOLE', m.text().slice(0, 300)); } });
   if (native) await p.addInitScript(() => { window.AimyardNative = { glStart: () => true, glReset() {}, takeGyro: () => '0,0', refreshRate: () => 120, recalibrate() {}, hasGyro: () => true, netPoll: () => '', lanStart() {}, lanList: () => '[]', netStop() {}, localIp: () => '', glSubmit: () => '0,0' }; });
+  if (init) await p.addInitScript(init, arg);
   await p.goto('http://localhost:' + port); await p.waitForFunction(() => window.__aimyard); await p.waitForTimeout(300);
   await p.evaluate(() => { // the frame loop is driven by hand: same input, same result
     window.aim = () => { const A = __aimyard, P = A.player, B = A.bot, dx = B.pos.x - P.pos.x, dz = B.pos.z - P.pos.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(B.pos.y + 0.9 - P.pos.y - 1.55, Math.hypot(dx, dz)); };
@@ -75,7 +76,7 @@ jobs.drill = async () => {
   ok('drill: targets', r.e < 0.05 && r.n > 20, r.n + ' moments, worst ' + (r.e * 1000).toFixed(1) + ' mm'); ok('drill: score and number of targets', r.wrong === 0, r.wrong + ' wrong'); ok('results -> replay -> results', r.st1 === 'results' && r.st2 === 'replay' && r.st3 === 'results' && r.vis && r.back === r.score, r.score); ok('saved file is identical', r.saved && r.diff === 0 && r.same); ok('menu afterwards', r.st4 === 'menu');
   // the list after a restart of the game
   await p.reload(); await p.waitForFunction(() => window.__aimyard); await p.waitForTimeout(300); await p.click('#rpOpen'); await p.waitForTimeout(400); await p.screenshot({ path: out + '/list.png' });
-  await p.click('[data-a=swatch]'); await p.waitForTimeout(900); ok('saved replay plays after a restart', await p.evaluate(() => __aimyard.getCtx().getState() === 'replay' && __aimyard.getCtx().replay.player().t > 0.3));
+  await p.click('[data-a=swatch]'); ok('saved replay plays after a restart', await p.waitForFunction(() => __aimyard.getCtx().getState() === 'replay' && __aimyard.getCtx().replay.player().t > 0.3, null, { timeout: 8000 }).then(() => true, () => false));
   await p.click('#rpExit'); await p.click('#rpOpen'); await p.waitForTimeout(200); await p.click('[data-a=del]'); await p.click('[data-a=del]'); await p.waitForTimeout(400); ok('delete', await p.locator('[data-a=swatch]').count() === 0);
   await p.context().close();
 };
@@ -115,6 +116,32 @@ jobs.video = async () => {
   await p.click('#rpOpen'); await p.waitForTimeout(200); await p.click('[data-a=video]'); await p.click('[data-vres="720"]'); await p.click('[data-vfps="30"]'); await p.screenshot({ path: out + '/dialog.png' });
   const [d] = await Promise.all([p.waitForEvent('download', { timeout: 90000 }), p.click('#vdGo')]); await d.saveAs(out + '/browser.webm'); await p.waitForTimeout(300); await p.screenshot({ path: out + '/done.png' });
   ok('video made', fs.statSync(out + '/browser.webm').size > 20000, fs.statSync(out + '/browser.webm').size + ' bytes'); await p.click('#vdOk'); await p.click('#rpExit'); ok('back in the menu', await p.evaluate(() => __aimyard.getCtx().getState() === 'menu')); await p.context().close();
+};
+
+// phones whose encoder gives up after the first pictures: other ways are tried, and a failure is never silent
+jobs.fallback = async () => {
+  const phone = ([bad]) => { // a phone whose first `bad` tries break: 9 = all of them, the first one already at the start
+    const N = window.AimyardNative, L = window.tries = []; let cur = null, wait = 0; const sub = N.glSubmit; window.early = 0;
+    Object.assign(N, { vidStart: (j) => { cur = JSON.parse(j); cur.n = 0; L.push(cur); wait = 3; if (bad === 9 && L.length === 1) { cur.gone = true; return 'start: refused'; } return ''; }, vidAudio() {}, vidEnd() { cur.end = true; }, vidCancel() { cur.gone = true; }, vidOpen() {}, displayFps() {},
+      vidState: () => (wait > 0 ? (wait--, 'sound') : L.length <= bad && cur.n > 5 ? '!video: broken' : cur.end ? 'done x.mp4' : 'run'), vidLog: () => 'PHONE LOG',
+      glSubmit: (...a) => { if (cur && !cur.end && !cur.gone) { if (wait > 0) window.early++; cur.n++; } return sub(...a); } });
+  };
+  { // the engine itself breaks: the page starts again and still says why
+    const p = await page(true, () => { const N = window.AimyardNative, sub = N.glSubmit; let n = 0, on = false; Object.assign(N, { vidStart: () => { on = true; return ''; }, vidAudio() {}, vidState: () => 'run', vidEnd() {}, vidCancel() {}, vidOpen() {}, displayFps() {}, vidLog: () => 'PHONE LOG', glSubmit: (...a) => (on && ++n > 5 ? '!broken GPU' : sub(...a)) }); });
+    await p.evaluate(async () => { const A = __aimyard, R = A.getCtx().replay; A.S.map = 'courtyard'; A.startGame(); await play(1); A.openMenu(); R.watch(R.all()[0]); R.pause(); R.openVideo(); window.old = 1; document.getElementById('vdGo').click(); });
+    await p.waitForFunction(() => !window.old && window.__aimyard && __aimyard.getCtx && __aimyard.getCtx().replay, null, { timeout: 20000 }); await p.waitForTimeout(300);
+    const r = await p.evaluate(() => { const f = document.getElementById('vdFail'), t = f.offsetHeight > 0 && f.innerText; document.getElementById('vdClose').click(); return { t, shut: f.offsetHeight === 0, e: __aimyard.S.engine }; });
+    ok('engine breaks while a video is made', r.t && /broken GPU/.test(r.t) && /PHONE LOG/.test(r.t) && r.shut && r.e === 'web', r.e); await p.context().close();
+  }
+  for (const [bad, res, want] of [[0, '1080', '1080/0'], [1, '1080', '1080/0 1080/1'], [3, '1080', '1080/0 1080/1 720/1 720/2'], [2, '720', '720/0 720/1 720/2'], [9, '1080', '1080/0 1080/1 720/1 720/2']]) {
+    const p = await page(true, phone, [bad]);
+    await p.evaluate(async (res) => { const A = __aimyard, R = A.getCtx().replay; window.__aimyardGfx.applyPreset('performance'); A.S.map = 'courtyard'; A.startGame(); await play(2); A.openMenu(); R.watch(R.all()[0]); R.pause(); R.openVideo(); const q = (s) => document.querySelector('#rpVideo ' + s).click(); q('[data-vfps="120"]'); q(`[data-vres="${res}"]`); q('#vdGo'); }, res);
+    await p.waitForFunction(() => !__aimyard.getCtx().replay.busy() && !document.querySelector('#vdDone.hidden,#vdRun:not(.hidden)') || !document.getElementById('vdFail').classList.contains('hidden'), null, { timeout: 40000 }).catch(() => {}); await p.waitForTimeout(100);
+    const r = await p.evaluate(() => ({ t: tries.map((x) => x.h + '/' + x.way).join(' '), n: tries[tries.length - 1].n, early, done: !document.getElementById('vdDone').classList.contains('hidden'), fail: !document.getElementById('vdFail').classList.contains('hidden'), msg: document.getElementById('vdMsg').textContent, rep: document.getElementById('vdRep').textContent, plan: __aimyard.getCtx().replay.plan(), cv: __aimyard.getCtx().canvas.width }));
+    await p.screenshot({ path: out + '/fallback' + bad + '.png' });
+    ok('encoder breaks ' + (bad === 9 ? 'always' : bad + 'x') + ' at ' + res + 'p', r.t === want && r.early === 0 && (bad === 9 ? r.fail && /broken/.test(r.rep) && /PHONE LOG/.test(r.rep) : r.done && r.n === Math.floor((r.plan.to - r.plan.from) * 120) && (bad < 3 || /720/.test(r.msg))), r.t + ', ' + r.n + ' pictures' + (r.early ? ', ' + r.early + ' too early' : ''));
+    await p.context().close();
+  }
 };
 
 await Promise.all(Object.keys(jobs).filter((k) => !want.length || want.includes(k)).map((k) => jobs[k]().catch((e) => { bad++; console.log('FAIL ' + k, e.stack); })));

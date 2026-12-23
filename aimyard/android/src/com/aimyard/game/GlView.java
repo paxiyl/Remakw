@@ -100,6 +100,7 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
     private volatile VideoOut wantVideo = null, video = null;
     private volatile String videoError = null;
     private EGLSurface vwin = EGL14.EGL_NO_SURFACE;
+    private VideoOut vwinOf = null; // whose window that is
 
     /** From the bridge thread, between two pictures: v = draw into this video, null = back to the screen. Waits until it is so. */
     String setVideo(VideoOut v) {
@@ -116,19 +117,21 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
 
     private void dropNow() {
         VideoOut v = drop; drop = null;
-        if (vwin != EGL14.EGL_NO_SURFACE) { EGL14.eglDestroySurface(dpy, vwin); vwin = EGL14.EGL_NO_SURFACE; }
+        if (vwin != EGL14.EGL_NO_SURFACE && (v == null || v == vwinOf)) { EGL14.eglDestroySurface(dpy, vwin); vwin = EGL14.EGL_NO_SURFACE; }
         if (v != null) v.closeSurface();
     }
 
     private void switchVideo() {
         VideoOut v = wantVideo; String bad = null;
-        if (v != null) { EGL14.eglMakeCurrent(dpy, off, off, egl); dropNow(); }
+        if (v != null) { EGL14.eglMakeCurrent(dpy, off, off, egl); if (drop != null && drop != vwinOf) dropNow(); dropNow(); vwinOf = v; }
         if (v != null) {
             // the game's own surface format first, then one the driver marks as fit for recording
             for (int i = 0; i < 2 && vwin == EGL14.EGL_NO_SURFACE; i++) {
                 EGLConfig c = i == 0 ? config : recordable(); if (c == null) continue;
+                VideoOut.log("surface " + describe(c));
                 try { vwin = EGL14.eglCreateWindowSurface(dpy, c, v.surface(), new int[] { EGL14.EGL_NONE }, 0); } catch (RuntimeException e) { vwin = null; }
                 if (vwin == null) vwin = EGL14.EGL_NO_SURFACE;
+                if (vwin == EGL14.EGL_NO_SURFACE) VideoOut.log("no surface, EGL " + Integer.toHexString(EGL14.eglGetError()));
                 if (vwin != EGL14.EGL_NO_SURFACE && !EGL14.eglMakeCurrent(dpy, vwin, vwin, egl)) { EGL14.eglDestroySurface(dpy, vwin); vwin = EGL14.EGL_NO_SURFACE; }
             }
             if (vwin == EGL14.EGL_NO_SURFACE) { bad = "the graphics driver cannot draw into the video encoder"; v = null; }
@@ -137,8 +140,30 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
         synchronized (lock) { videoError = bad; if (bad != null) wantVideo = null; video = v; lock.notifyAll(); }
     }
 
+    private int at(EGLConfig c, int what) { int[] v = new int[1]; return EGL14.eglGetConfigAttrib(dpy, c, what, v, 0) ? v[0] : 0; }
+    private String describe(EGLConfig c) {
+        return "rgba " + at(c, EGL14.EGL_RED_SIZE) + at(c, EGL14.EGL_GREEN_SIZE) + at(c, EGL14.EGL_BLUE_SIZE) + at(c, EGL14.EGL_ALPHA_SIZE) + " depth " + at(c, EGL14.EGL_DEPTH_SIZE) + " recordable " + at(c, RECORDABLE);
+    }
+    private static final int RECORDABLE = 0x3142; // EGL_RECORDABLE_ANDROID
+
+    /** Exactly 8 bits per colour: drivers list 10 bit formats first, and video encoders refuse those. Best one of all, or null. */
+    private EGLConfig plain() {
+        int[] want = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 16,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_NONE };
+        EGLConfig[] all = new EGLConfig[256]; int[] n = new int[1];
+        if (!EGL14.eglChooseConfig(dpy, want, 0, all, 0, all.length, n, 0)) return null;
+        EGLConfig best = null; int top = -1;
+        for (int i = 0; i < n[0]; i++) {
+            EGLConfig c = all[i];
+            if (at(c, EGL14.EGL_RED_SIZE) != 8 || at(c, EGL14.EGL_GREEN_SIZE) != 8 || at(c, EGL14.EGL_BLUE_SIZE) != 8 || at(c, EGL14.EGL_SAMPLES) > 0 || at(c, EGL14.EGL_CONFIG_CAVEAT) == EGL14.EGL_SLOW_CONFIG) continue;
+            int score = (at(c, RECORDABLE) == 1 ? 8 : 0) + (at(c, EGL14.EGL_ALPHA_SIZE) == 8 ? 4 : 0) + (at(c, EGL14.EGL_DEPTH_SIZE) == 24 ? 2 : 0) + (at(c, EGL14.EGL_STENCIL_SIZE) == 0 ? 1 : 0);
+            if (score > top) { top = score; best = c; }
+        }
+        return best;
+    }
+
     private EGLConfig recordable() {
-        int[] at = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 24, 0x3142 /* EGL_RECORDABLE_ANDROID */, 1,
+        int[] at = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 24, RECORDABLE, 1,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_NONE };
         EGLConfig[] cf = new EGLConfig[1]; int[] n = new int[1];
         return EGL14.eglChooseConfig(dpy, at, 0, cf, 0, 1, n, 0) && n[0] > 0 ? cf[0] : null;
@@ -192,7 +217,9 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
         EGLConfig[] cf = new EGLConfig[1]; int[] n = new int[1];
         if (!EGL14.eglChooseConfig(dpy, at, 0, cf, 0, 1, n, 0) || n[0] == 0) { at[9] = 16; EGL14.eglChooseConfig(dpy, at, 0, cf, 0, 1, n, 0); }
         if (n[0] == 0) { error = "no EGL config"; return false; }
-        config = cf[0];
+        config = plain();
+        VideoOut.log("screen " + describe(config == null ? cf[0] : config) + ", listed first " + describe(cf[0]));
+        if (config == null) config = cf[0];
         egl = EGL14.eglCreateContext(dpy, config, EGL14.EGL_NO_CONTEXT, new int[] { EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE }, 0);
         off = EGL14.eglCreatePbufferSurface(dpy, config, new int[] { EGL14.EGL_WIDTH, 16, EGL14.EGL_HEIGHT, 16, EGL14.EGL_NONE }, 0);
         if (egl == EGL14.EGL_NO_CONTEXT || !EGL14.eglMakeCurrent(dpy, off, off, egl)) { error = "no GLES 3 context"; return false; }
@@ -260,7 +287,10 @@ final class GlView extends SurfaceView implements SurfaceHolder.Callback, GlEngi
         // after a resolution change the last picture stays up until the window has the new size (a few ms)
         if (video != null) {
             EGLExt.eglPresentationTimeANDROID(dpy, vwin, video.nextTime());
-            if (!EGL14.eglSwapBuffers(dpy, vwin)) video.lost(); // waits here while the encoder is busy
+            video.swapping(true);
+            boolean ok = EGL14.eglSwapBuffers(dpy, vwin); // waits here while the encoder is busy
+            video.swapping(false);
+            if (!ok) video.lost(EGL14.eglGetError());
             fence(); return;
         }
         boolean fits = haveW == wantW && haveH == wantH || System.nanoTime() - wantSince > 500000000L;

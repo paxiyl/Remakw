@@ -1,4 +1,4 @@
-# Aimyard 3.6 source
+# Aimyard 3.6.1 source
 
 Original arena aim game (three.js). Runs in any browser and as an Android app (native OpenGL ES engine, WebView for the menus, native gyro aiming).
 
@@ -45,6 +45,8 @@ second into memory that is allocated ahead of time; no picture is captured, so i
 from that data at 30, 60, 90 or 120 fps. Saved replays are in the browser database `aimyard-replays`; unsaved ones are gone
 when the game closes. A video is made after the match, picture by picture with exact times: in the app the native engine
 draws straight into the phone's H.264 encoder (`Movies/Aimyard`), in a browser it is recorded in real time.
+If an encoder refuses, or gives up after the first pictures, the video starts again with plainer settings, then at 720p, then
+with Android's software encoder. When all of them fail the player gets the reason and a report to copy (`vidLog`).
 
 ## AI aim coach
 Records the aim path (125 samples a second) around every click and while the beam is held, reduces each shot to about
@@ -65,7 +67,7 @@ These need Playwright with Chromium and the `web/` folder being served:
     OLD=8081 node tools/check.mjs 8080 "" upgrade3   (settings of a 3.0 `web/` folder served on 8081 survive the update)
     node tools/coachgame.mjs 8080        (a scripted player with known habits plays; the coach has to find them)
     node tools/coachtest.mjs             (the analysis alone, no browser: 15 simulated players with one fault each)
-    node tools/replaytest.mjs 8080 OUTDIR  (replay equals the match, drills, saving, cost, browser video)
+    node tools/replaytest.mjs 8080 OUTDIR  (replay equals the match, drills, saving, cost, browser video, encoder fallbacks)
     tools/enginetest/                    (runs GlEngine.java on a PC driver and compares the pictures with the browser)
 The rank thresholds come from simulated players, not from real ones. Adjust `TIERS` in `web/scenarios.js`
 once there are real scores to compare with.

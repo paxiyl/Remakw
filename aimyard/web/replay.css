@@ -32,3 +32,5 @@ button:disabled { opacity: .45; }
 #vdPc { font-size: 56px; font-weight: 900; font-style: italic; color: #46e6f0; text-align: center; font-variant-numeric: tabular-nums; }
 .vdBar { height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; margin-bottom: 10px; } .vdBar i { display: block; height: 100%; width: 0; background: #46e6f0; }
 #vdTxt { text-align: center; } #vdMsg { white-space: pre-line; line-height: 1.5; }
+#vdFail h3 { margin: 6px 0; color: #ff6b5e; font-size: 20px; letter-spacing: .04em; } #vdWhy { font-size: 15px; line-height: 1.4; user-select: text; -webkit-user-select: text; }
+#vdRep { max-height: 130px; overflow: auto; margin: 6px 0 10px; padding: 8px; background: rgba(255,255,255,.06); font-size: 11px; line-height: 1.35; white-space: pre-wrap; user-select: text; -webkit-user-select: text; touch-action: pan-y; }

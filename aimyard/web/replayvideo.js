@@ -165,9 +165,10 @@ export function createVideo(ctx) {
   function phone(o, name) {
     return {
       async begin(sound) {
-        const e = N.vidStart(JSON.stringify({ w: o.w, h: o.h, fps: o.fps, rate: o.rate, audio: sound ? RATE : 0, name })); if (e) fail(e);
+        const e = N.vidStart(JSON.stringify({ w: o.w, h: o.h, fps: o.fps, rate: o.rate, audio: sound ? RATE : 0, name, way: o.way })); if (e) fail(e);
         if (sound) { const b = pcm16(sound); for (let i = 0; i < b.length; i += 49152) { let s = ''; const p = b.subarray(i, i + 49152); for (let j = 0; j < p.length; j += 8192) s += String.fromCharCode.apply(null, p.subarray(j, j + 8192)); N.vidAudio(btoa(s)); if (i % 491520 === 0) await breathe(); } }
         N.vidAudio('');
+        while (N.vidState() === 'sound' && !stop) await sleep(30); // the first picture must not wait inside the encoder
       },
       frame() { const s = N.vidState(); if (s[0] === '!') fail(s.slice(1)); },
       async end() { N.vidEnd(); for (let i = 0; i < 1200; i++) { const s = N.vidState(); if (s[0] === '!') fail(s.slice(1)); if (s.startsWith('done')) return { text: 'Saved. You find it in your gallery, in the folder Movies / Aimyard:\n' + s.slice(5), canOpen: true }; await sleep(100); } fail('the phone did not finish the file'); },
@@ -192,32 +193,54 @@ export function createVideo(ctx) {
     };
   }
 
+  // Encoders differ, and some only notice after the first pictures that they cannot do it. So there is a plan B, C and D.
+  const good = new Map(); // what worked, for the next video
+  function ways(o) {
+    const k = [o.w, o.h, o.fps].join(), l = [{ way: 0 }, { way: 1 }]; if (!app) return [{ ...o, way: 0 }];
+    if (o.h > 720) { const w = Math.round(o.w * 720 / o.h / 16) * 16; l.push({ way: 1, w, h: 720 }, { way: 2, w, h: 720 }); } else l.push({ way: 2 });
+    return l.map((x, i) => { const q = { ...o, ...x, i, k }; q.rate = V.rate(q.w, q.h, q.fps); return q; }).slice(good.get(k) || 0);
+  }
+
   const V = {
+    report: () => (app && N.vidLog ? N.vidLog() : ''),
     rate: (w, h, fps) => Math.round(w * h * (fps <= 30 ? 5.2 : fps <= 60 ? 7.6 : fps <= 90 ? 9.6 : 11.4)), // bits per second
     where: () => (app ? 'It lands in your gallery (Movies / Aimyard).' : 'The browser downloads it. It records in real time here; the Android app makes exact 120 fps files.'),
-    unable: () => (app ? (nativeGL ? '' : 'Videos need the native engine: GRAPHICS > Engine > Native.') : N ? 'This version of the app cannot make videos.' : typeof MediaRecorder === 'undefined' ? 'This browser cannot record videos.' : ''),
+    unable: () => (app ? (nativeGL ? '' : 'Videos need the native engine: GRAPHICS > Engine > Native.' + (S.engineError ? ' It stopped with: ' + S.engineError : '')) : N ? 'This version of the app cannot make videos.' : typeof MediaRecorder === 'undefined' ? 'This browser cannot record videos.' : ''),
     cancel: () => { stop = true; }, open: () => { if (app) N.vidOpen(false); }, share: () => { if (app) N.vidOpen(true); },
     damage: (s, p, big) => { if (hud) hud.damage(s, p, big); }, feed: (s) => { if (hud) hud.feed(s); }, clear: () => { if (hud) hud.clear(); }, blob: () => last,
     // P: the player of replay.js, o: { from, to, fps, speed, w, h, rate, hud, sound }
     async run(P, o, play, progress) {
       stop = false; const d = new Date(), two = (x) => String(x).padStart(2, '0'), name = `Aimyard ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())} ${o.fps}fps`;
-      const sink = app ? phone(o, name) : browser(o, name), total = Math.max(1, Math.floor((o.to - o.from) / o.speed * o.fps)); let open = false;
+      const total = Math.max(1, Math.floor((o.to - o.from) / o.speed * o.fps)), list = ways(o), why = [];
+      progress(0, 'Preparing the sound...'); await sleep(30);
+      let sound = null; if (o.sound) try { sound = await renderSound(ctx, P, o); } catch (e) { if (!app) throw e; console.error(e); }
+      for (const q of list) {
+        if (stop) return { cancelled: true };
+        const at = { i: 0 };
+        try { const r = await once(P, q, play, progress, sound, total, name, at); if (r.cancelled) return r; good.set(q.k, q.i); if (app && q.h !== o.h) r.text += `\nYour phone's video encoder refused ${o.w} \u00d7 ${o.h} at ${o.fps} fps, so this one is ${q.w} \u00d7 ${q.h}.`; return r; } catch (e) {
+          console.error(e); const m = String(e && e.message || e); if (!why.includes(m)) why.push(m);
+          if (!app || ctx.nativeGL.error() || /storage|native engine/.test(m) || at.i > total * 0.5 && at.i > 600) break; // broke late: that is not about the encoder's settings
+          if (q !== list[list.length - 1]) { progress(0, 'The video encoder of this phone refused. Trying another way...'); await sleep(400); }
+        }
+      }
+      throw new Error(why.join(' / '));
+    },
+  };
+  async function once(P, o, play, progress, sound, total, name, pos) {
+      const sink = app ? phone(o, name) : browser(o, name); let open = false;
       try {
-        progress(0, 'Preparing the sound...'); await sleep(30);
-        const sound = o.sound ? await renderSound(ctx, P, o) : null; if (stop) return { cancelled: true };
         rp.setSize({ w: o.w, h: o.h }); hud = createHud(ctx, o.w, o.h); hud.time(o.from); play.seek(o.from);
         await sink.begin(sound); open = true; let t = performance.now(), told = 0;
         for (let i = 0; i < total; i++) {
-          if (stop) { sink.abort(); open = false; return { cancelled: true }; }
+          pos.i = i; if (stop) { sink.abort(); open = false; return { cancelled: true }; }
           const at = o.from + i / o.fps * o.speed; hud.time(at); const dt = play.advance(at, false);
           if (o.hud) { await hud.prepare(); hud.draw(P.rd.state, P.meta); }
           if (!rp.draw(dt, o.hud ? hud.render : null)) fail('the engine stopped');
           const w = sink.frame(); if (w) await w;
           const now = performance.now(); if (now - t > 12) { if (now - told > 200) { told = now; progress(i / total); } await breathe(); t = performance.now(); }
         }
-        progress(1, 'Finishing the file...'); open = false; return await sink.end();
+        progress(1, 'Finishing the file...'); const r = await sink.end(); open = false; return r;
       } catch (e) { if (open) try { sink.abort(); } catch (x) { /* already gone */ } throw e; } finally { if (hud) hud.dispose(); hud = null; rp.setSize(null); }
-    },
-  };
+  }
   return V;
 }

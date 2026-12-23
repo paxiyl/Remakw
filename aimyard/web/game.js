@@ -2026,6 +2026,7 @@ function loopEntry() {
 function nativeFailed(why) {
   console.error('native engine: ' + why);
   S.engine = 'web'; S.engineError = String(why).slice(0, 300); saveSettings();
+  if (ctx.replay && ctx.replay.busy()) try { sessionStorage.setItem('aimyard-video-failed', S.engineError); } catch (e) { /* only a message */ }
   location.reload();
 }
 const MAX_IN_FLIGHT = 2;
@@ -2371,7 +2372,7 @@ const ctx = {
     // back to single player: the next PLAY rebuilds the chosen map with a fresh bot
     left() { deathT = 0; document.getElementById('deathOv').classList.remove('on'); hudEl.classList.remove('dead'); loadedMap = null; },
   },
-  ui: { tab: (id) => document.getElementById(id), toast, feed, bindSetting },
+  ui: { tab: (id) => document.getElementById(id), toast, feed, bindSetting, copyText },
   sfx, blip, audio: () => actx,
   unlockables: [],
   progress: null,

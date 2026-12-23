@@ -237,11 +237,12 @@ export function init(ctx) {
     ${chips('vres', [[720, '720p'], [1080, '1080p']], 'SIZE')}${chips('vwide', [[0, 'My screen'], [1, '16:9']], 'SHAPE')}<span class="rpSet"><small>INCLUDE</small><button data-flag="vidHud">HUD</button><button data-flag="vidSound">Sound</button></span>
     <p class="note" id="vdNote"></p></div>
     <div id="vdRun" class="hidden"><div id="vdPc">0%</div><div class="vdBar"><i></i></div><p class="note" id="vdTxt"></p><button id="vdStop" class="wide">CANCEL</button></div>
-    <div id="vdDone" class="hidden"><p id="vdMsg"></p><div class="row"><button id="vdOpen" class="go">PLAY VIDEO</button><button id="vdShare">SHARE</button><button id="vdOk">BACK TO REPLAY</button></div></div></div></div>`);
+    <div id="vdDone" class="hidden"><p id="vdMsg"></p><div class="row"><button id="vdOpen" class="go">PLAY VIDEO</button><button id="vdShare">SHARE</button><button id="vdOk">BACK TO REPLAY</button></div></div>
+    <div id="vdFail" class="hidden"><h3>THE VIDEO WAS NOT SAVED</h3><p id="vdWhy"></p><p class="note">Your replay is still here. This report says what the phone did. Copy it to get the problem fixed:</p><pre id="vdRep"></pre><div class="row"><button id="vdCopy" class="go">COPY REPORT</button><button id="vdAgain">TRY OTHER SETTINGS</button></div></div></div></div>`);
   document.body.appendChild(vid);
   const vq = (id) => vid.querySelector('#' + id), opt = { clip: 30, sp: 1 }, MAXV = 180; let plan = null;
   function openVideo() { opt.sp = Math.min(1, P.speed); vid.classList.remove('hidden'); view('vdSet'); syncVideo(); }
-  const view = (id) => { vq('vdGo').classList.toggle('hidden', id !== 'vdSet'); vq('vdClose').classList.toggle('hidden', id === 'vdRun'); for (const x of ['vdSet', 'vdRun', 'vdDone']) vq(x).classList.toggle('hidden', x !== id); };
+  const view = (id) => { vq('vdGo').classList.toggle('hidden', id !== 'vdSet'); vq('vdClose').classList.toggle('hidden', id === 'vdRun'); for (const x of ['vdSet', 'vdRun', 'vdDone', 'vdFail']) vq(x).classList.toggle('hidden', x !== id); };
   function syncVideo() {
     let end = P.t < 1 ? P.dur : P.t, from = opt.clip ? Math.max(0, end - opt.clip) : 0; if (opt.clip && P.t >= 1 && P.t < opt.clip) end = Math.min(P.dur, opt.clip); if (!opt.clip) end = P.dur;
     if ((end - from) / opt.sp > MAXV) from = end - MAXV * opt.sp;
@@ -257,8 +258,9 @@ export function init(ctx) {
     if (d.clip !== undefined) opt.clip = +d.clip; else if (d.vsp) opt.sp = +d.vsp; else if (d.vfps) S.vidFps = +d.vfps; else if (d.vres) S.vidRes = +d.vres; else if (d.vwide) S.vidWide = d.vwide === '1'; else if (d.flag) S[d.flag] = !S[d.flag]; else return;
     ctx.saveSettings(); syncVideo();
   });
-  vq('vdClose').onclick = () => { if (P && !P.video) vid.classList.add('hidden'); }; vq('vdOk').onclick = () => vid.classList.add('hidden');
+  vq('vdClose').onclick = () => { if (!P || !P.video) vid.classList.add('hidden'); }; vq('vdOk').onclick = () => vid.classList.add('hidden');
   vq('vdStop').onclick = () => { V.cancel(); vq('vdTxt').textContent = 'Stopping...'; };
+  vq('vdAgain').onclick = () => { view('vdSet'); syncVideo(); }; vq('vdCopy').onclick = () => ctx.ui.copyText(vq('vdRep').textContent, 'Report copied');
   vq('vdOpen').onclick = () => V.open(); vq('vdShare').onclick = () => V.share();
   vq('vdGo').onclick = async () => {
     const o = plan, at = P.t, fpsW = P.fps; view('vdRun'); vq('vdPc').textContent = '0%'; vq('vdTxt').textContent = 'Preparing...';
@@ -267,9 +269,16 @@ export function init(ctx) {
       r = await V.run(P, o, { seek, advance }, (k, txt) => { const pc = Math.round(k * 100) + '%'; vq('vdPc').textContent = pc; fill.style.width = pc; const s = (performance.now() - t0) / 1000; vq('vdTxt').textContent = txt || (k > 0.03 ? 'About ' + mmss(s / k * (1 - k)) + ' left. Keep the game open.' : 'Drawing every picture of the video...'); });
     } catch (e) { console.error(e); r = { error: String(e && e.message || e) }; }
     P.video = null; P.fps = fpsW; seek(at);
-    if (r.cancelled) { view('vdSet'); syncVideo(); ctx.ui.toast('Video cancelled, nothing was saved.'); } else if (r.error) { view('vdSet'); syncVideo(); vq('vdNote').textContent = 'That did not work: ' + r.error; } else { view('vdDone'); vq('vdMsg').textContent = r.text; vq('vdOpen').classList.toggle('hidden', !r.canOpen); vq('vdShare').classList.toggle('hidden', !r.canOpen); }
+    if (r.cancelled) { view('vdSet'); syncVideo(); ctx.ui.toast('Video cancelled, nothing was saved.'); } else if (r.error) { // never a quiet end: say it, and give something to send
+      view('vdFail'); vq('vdWhy').textContent = r.error; vq('vdRep').textContent = `Aimyard ${o.w}x${o.h} ${o.fps} fps ${mmss((o.to - o.from) / o.speed)}: ${r.error}\n${V.report()}`.trim(); vid.scrollTop = 0;
+    } else { view('vdDone'); vq('vdMsg').textContent = r.text; vq('vdOpen').classList.toggle('hidden', !r.canOpen); vq('vdShare').classList.toggle('hidden', !r.canOpen); }
     rp.loop();
   };
+
+  try { // the engine itself broke while a video was made: the page had to start again
+    const e = sessionStorage.getItem('aimyard-video-failed'); sessionStorage.removeItem('aimyard-video-failed');
+    if (e) { vid.classList.remove('hidden'); view('vdFail'); vq('vdAgain').classList.add('hidden'); vq('vdWhy').textContent = 'The native engine stopped: ' + e; vid.querySelector('#vdFail .note').textContent = 'The game now runs on the web engine. Choose Native again under GRAPHICS > Engine. This report says what the phone did:'; vq('vdRep').textContent = `Aimyard engine: ${e}\n${V.report()}`.trim(); }
+  } catch (e) { console.error(e); }
 
   ctx.replay = { record, cut, back, pause, tick, fps, busy: () => !!(P && P.video), all, watch, seek: (t) => seek(t), save, load, openList, player: () => P, recorder: R, play: () => play(), openVideo, plan: () => plan, video: V, setFps: (f) => { P.fps = f; P.t0 = null; display(f); }, setSpeed: (v) => { P.speed = v; P.t0 = null; } };
 }

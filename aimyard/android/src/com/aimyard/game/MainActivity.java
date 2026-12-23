@@ -316,7 +316,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             try {
                 JSONObject o = new JSONObject(json);
                 final GlView gv = v;
-                final VideoOut x = new VideoOut(MainActivity.this, o.getInt("w"), o.getInt("h"), o.getInt("fps"), o.getInt("rate"), o.getInt("audio"), o.getString("name"));
+                final VideoOut x = new VideoOut(MainActivity.this, o.getInt("w"), o.getInt("h"), o.getInt("fps"), o.getInt("rate"), o.getInt("audio"), o.getString("name"), o.optInt("way"));
                 String e = x.open();
                 if (!e.isEmpty()) return e;
                 x.onClosed = new Runnable() { @Override public void run() { gv.dropVideo(x); } };
@@ -330,7 +330,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface
         public void vidAudio(String b64) { VideoOut x = video; if (x != null) x.sound(b64.isEmpty() ? null : Base64.decode(b64, Base64.DEFAULT)); }
 
-        /** "run", "done NAME" or "!reason". */
+        /** What happened while the last videos were made, for a bug report. */
+        @JavascriptInterface
+        public String vidLog() { return VideoOut.report(); }
+
+        /** "sound" (pictures must wait), "run", "done NAME" or "!reason". */
         @JavascriptInterface
         public String vidState() { VideoOut x = video; return x == null ? "!no video" : x.state(); }
 

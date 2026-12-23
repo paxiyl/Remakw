@@ -115,4 +115,4 @@ default settings.
   Effects listen to `r:hit`, `r:shot`, `r:dash` and `r:playerJump` as well.
 - New things that should be in replays need a value in the sample (`C`, `E`, `EV` in `replaycore.js`; raise the file
   version) and a line in `rp`. `capture` must not allocate: it runs in every frame of the match.
-- App only: `vidStart(json)`, `vidAudio(base64)`, `vidEnd()`, `vidState()`, `vidCancel()`, `vidOpen(share)`, `displayFps(n)`.
+- App only: `vidStart(json)`, `vidAudio(base64)`, `vidEnd()`, `vidState()`, `vidLog()`, `vidCancel()`, `vidOpen(share)`, `displayFps(n)`.
