@@ -24,7 +24,8 @@ export function createTraining(core) {
   try { const l = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]'); if (Array.isArray(l)) customs = l.filter((x) => x && typeof x.id === 'string' && /^c_[a-z0-9]+$/.test(x.id)).slice(0, MAX_CUSTOM).map((x) => Object.assign(cleanCustom(x), { id: x.id })); } catch (e) { customs = []; }
   const saveCustoms = () => localStorage.setItem(CUSTOM_KEY, JSON.stringify(customs));
   let coachDrill = null; // made by the AI coach (coachui.js) from the player's own misses
-  const scen = (id) => { if (id === 'coach') return coachDrill; if (SCENARIOS[id]) return SCENARIOS[id]; const c = customs.find((x) => x.id === id); return c ? customToScenario(c) : null; };
+  let courseDrill = null; // the Steady Hands course (course.js)
+  const scen = (id) => { if (id === 'coach') return coachDrill; if (id === 'course') return courseDrill; if (SCENARIOS[id]) return SCENARIOS[id]; const c = customs.find((x) => x.id === id); return c ? customToScenario(c) : null; };
 
   // ------------------------------------------------------------------ targets
   const targets = []; let tid = 0;
@@ -214,7 +215,7 @@ export function createTraining(core) {
     }
     const pos = best.m.position;
     core.emit('hit', { weapon: 'rail', dmg: 0, headshot: false, point: pos, distance: o.distanceTo(pos), scenario: true });
-    reward(pos, run.elapsed - best.born);
+    reward(pos, run.elapsed - best.born); core.emit('targetPop', { pos, r: best.r });
     drop(best); respawn(sc);
   }
   // 'Stop and Hold': the crosshair has to stay on a sphere. Slipping off throws the progress away
@@ -227,7 +228,7 @@ export function createTraining(core) {
     if (run.held < sc.dwell) return;
     const e = errTo(o, d, t.m.position, t.r); if (run.samples.length < 400) run.samples.push({ x: e.x, y: e.y, hit: true, over: 0 });
     if (els.msg.textContent) msg(''); run.on = null; reward(t.m.position, Math.max(0, run.elapsed - Math.max(t.born, run.lastPop || 0) - sc.dwell)); run.lastPop = run.elapsed;
-    core.sfx.pop(); drop(t); respawn(sc);
+    core.sfx.pop(); core.emit('targetPop', { pos: t.m.position, r: t.r }); drop(t); respawn(sc);
   }
   // one beam tick (20 per second). Returns the distance to what was hit, or Infinity.
   function beamTick(o, d, tw) {
@@ -290,7 +291,7 @@ export function createTraining(core) {
     core.loadMap(sc.map || 'room');
     const st = sc.start || (sc.map === 'pit' ? [0, 14] : [0, 6]);
     player.pos.set(st[0], 0.01, st[1]); player.vel.set(0, 0, 0); player.yaw = 0; player.pitch = 0; player.hp = MAXHP; player.prev.copy(player.pos); player.rpos.copy(player.pos); player.railCd = 0;
-    setRun({ id, sc, phase: 'count', count: S.trainCount === undefined ? 3 : Math.max(0.05, +S.trainCount), elapsed: 0, left: sc.time || 0, score: 0, hits: 0, shots: 0, kills: 0, streak: 0, bestStreak: 0, expired: 0, wrong: 0,
+    setRun({ id, sc, title: sc.name, phase: 'count', count: sc.prep ? sc.prep : S.trainCount === undefined ? 3 : Math.max(0.05, +S.trainCount), elapsed: 0, left: sc.time || 0, score: 0, hits: 0, shots: 0, kills: 0, streak: 0, bestStreak: 0, expired: 0, wrong: 0,
       killTimes: [], reacts: [], early: 0, misses: 0, round: 0, rPhase: 'wait', goIn: 0, goAt: 0, pauses: [], samples: [], sampleN: 0, lagSum: 0, lagN: 0, tl: [], launch: 0, dealt: 0, taken: 0, frags: 0, deaths: 0, accT: -1, on: null, held: 0, slips: 0 });
     const beam = sc.kind === 'track' || sc.kind === 'orbs' || (sc.kind === 'duel' && sc.weapon !== 'rail');
     player.weapon = beam ? 'beam' : 'rail';
@@ -445,6 +446,7 @@ export function createTraining(core) {
       if (sc.dwell) stats = [['Popped', r.hits], ['Stopped first try', acc + '%'], ['Slipped off', r.slips], ['Time per target', (r.hits ? (sc.time / r.hits).toFixed(2) : '--') + ' s']];
       if (sc.life || r.expired) stats.push(['Escaped', r.expired]);
     }
+    const own = sc.report ? sc.report(r) : null; if (own) { score = own.score; stats = own.stats; r.head = own.head; }
     const st = STATS[id] || (STATS[id] = { best: null, runs: [] });
     const prevBest = st.best, prevPace = st.pace ? st.pace.slice() : null;
     const isBest = st.best === null || (sc.higher ? score > st.best : score < st.best);
@@ -454,9 +456,9 @@ export function createTraining(core) {
     saveStats();
     clearTargets();
     r.phase = 'done';
-    core.emit('scenarioDone', { id, name: sc.name, score, isBest, acc, higherIsBetter: sc.higher, unit: sc.unit });
+    core.emit('scenarioDone', { id, name: r.title, score, isBest, acc, higherIsBetter: sc.higher, unit: sc.unit });
     if (queue) queue.res.push({ id, name: sc.name, score, sc });
-    showResults(r, score, isBest, prevBest, prevPace, stats, (core.coachTip && core.coachTip(r)) || coach(r, acc));
+    showResults(r, score, isBest, prevBest, own ? null : prevPace, stats, (own && own.tip) || (core.coachTip && core.coachTip(r)) || coach(r, acc));
   }
 
   // ------------------------------------------------------------------ results screen
@@ -506,14 +508,14 @@ export function createTraining(core) {
       <div class="ladderT">${badge(sc, score)}<span>${next ? `${next.name} at ${sc.tiers[n]}${sc.unit === 'ms' ? ' ms' : ''}` : 'Top rank reached'}</span></div>`;
   }
   function showResults(r, score, isBest, prevBest, prevPace, stats, tip) {
-    const sc = r.sc, u = sc.unit === 'ms' ? ' ms' : '', st = STATS[r.id];
+    const sc = r.sc, u = sc.unit === 'ms' ? ' ms' : sc.unit === '%' ? '%' : '', st = STATS[r.id];
     core.setState('results');
-    showResultsPanel(true); $('results').classList.remove('match'); $('resRetry').textContent = 'RETRY';
-    $('resName').textContent = sc.name;
+    showResultsPanel(true); $('results').classList.remove('match'); $('resRetry').textContent = 'RETRY'; $('resRetry').classList.toggle('hidden', !!r.sc.course);
+    $('resName').textContent = r.title || sc.name;
     $('resScore').textContent = score + u;
     const df = prevBest === null ? 0 : score - prevBest;
     $('resBest').textContent = isBest ? (prevBest === null ? 'FIRST SCORE SET' : `NEW BEST (${df > 0 ? '+' : ''}${df}${u})`) : `Best ${st.best}${u} (${df > 0 ? '+' : ''}${df}${u})`;
-    $('resBest').classList.toggle('pb', isBest);
+    $('resBest').classList.toggle('pb', isBest); if (r.head) { $('resBest').textContent = r.head; $('resBest').classList.toggle('pb', /PASSED|FINISHED/.test(r.head)); }
     $('resRank').innerHTML = ladder(sc, score);
     $('resStats').innerHTML = stats.map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('');
     $('resTip').textContent = tip;
@@ -527,7 +529,7 @@ export function createTraining(core) {
     // playlist: next drill or the summary
     const nx = $('resNext'), more = queue && queue.i < queue.ids.length - 1;
     nx.classList.toggle('hidden', !queue);
-    if (queue) { const n = more ? scen(queue.ids[queue.i + 1]) : null; nx.textContent = more ? 'NEXT: ' + (n ? n.name : '').toUpperCase() : 'ROUTINE DONE'; }
+    if (queue) { const n = more ? scen(queue.ids[queue.i + 1]) : null; nx.textContent = more ? 'NEXT: ' + (n ? n.name : '').toUpperCase() : r.sc.course ? 'DONE' : 'ROUTINE DONE'; }
     renderList(); core.emit('resultsShown');
   }
   function matchResults(title, headline, sub, stats, tip) { // free duels with a limit use the same screen
@@ -536,7 +538,7 @@ export function createTraining(core) {
     $('resStats').innerHTML = stats.map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join(''); $('resTip').textContent = tip || '';
     $('resHist').innerHTML = ''; $('resHistT').textContent = '';
     for (const x of ['resScatBox', 'resPaceBox', 'resNext']) $(x).classList.add('hidden');
-    core.emit('resultsShown'); $('results').classList.add('match'); $('resRetry').textContent = 'REMATCH';
+    core.emit('resultsShown'); $('results').classList.add('match'); $('resRetry').textContent = 'REMATCH'; $('resRetry').classList.remove('hidden');
   }
   $('resNext').addEventListener('click', () => {
     if (!queue) return;
@@ -544,7 +546,7 @@ export function createTraining(core) {
     const q = queue; queue = null;
     const ranks = q.res.map((x) => rankPos(x.sc, x.score));
     showResultsPanel(false); end(); core.openMenu();
-    core.toast(`<b>${esc(q.name)}</b> finished: ${q.res.length} drills, average rank ${rankText(avg(ranks))}`, 'gold');
+    if (q.ids[0] === 'course') core.emit('courseDone'); else core.toast(`<b>${esc(q.name)}</b> finished: ${q.res.length} drills, average rank ${rankText(avg(ranks))}`, 'gold');
   });
   function playList(name, ids) { ids = ids.filter((x) => scen(x)); if (!ids.length) return; queue = { name, ids, i: 0, res: [] }; start(ids[0], true); }
   function end() {
@@ -640,5 +642,5 @@ export function createTraining(core) {
   }
 
   return { start, update, shot, beamTick, rayTargets, end, retry, finish, renderList, clearTargets, targets, matchResults, playList, rankPos, rating, importDrill, encode, finalScore,
-    hideResults: () => showResultsPanel(false), showResults: () => showResultsPanel(true), hudState, hudText, hudReplay, hudName, hudMsg, scen, setCoachDrill: (d) => { coachDrill = d; }, SCENARIOS, inQueue: () => !!queue, customs: () => customs };
+    hideResults: () => showResultsPanel(false), showResults: () => showResultsPanel(true), hudState, hudText, hudReplay, hudName, hudMsg, scen, setCoachDrill: (d) => { coachDrill = d; }, setCourseDrill: (d) => { courseDrill = d; }, SCENARIOS, inQueue: () => !!queue, customs: () => customs };
 }

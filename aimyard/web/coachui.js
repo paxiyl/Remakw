@@ -31,7 +31,7 @@ export function init(ctx) {
     }
     q.yaw = yaw; q.pitch = pitch; q.rx = Math.atan2(r, d); q.ry = Math.atan2(ry, d); q.dist = d; return q;
   }
-  const conf = () => ({ steady: S.steady, steadySwipe: S.steadySwipe, steadyTap: S.steadyTap, gyroScale: S.gyroScale, touch: S.touch, gyro: S.gyro });
+  const conf = () => ({ steady: S.steady, steadySwipe: S.steadySwipe && S.steady > 0, steadyTap: S.steadyTap && S.steady > 0, gyroScale: S.gyroScale, touch: S.touch, gyro: S.gyro });
   // the report judges how you aim now: the last shots, and after a change only what came since then
   const since = (a, n, min) => { const c = sum.undo ? a.filter((s) => s.time > sum.undo.at / 1000) : a; return (c.length >= min ? c : a).slice(-n); };
   const study = () => analyze(since(shots, 500, 60), since(tracks, 120, 15), sum.fights, model, conf());
@@ -79,7 +79,7 @@ export function init(ctx) {
     shots.push(o); if (shots.length > MAX_S) shots.shift(); runShots++; dirty = true;
     if (src >= 10) { const b = sum.fights.rail[band(n.q.dist)]; b[1]++; if (e.hit) b[0]++; }
   });
-  ctx.on('playStart', () => { rec.reset(); runShots = runTracks = 0; hp = 0; });
+  ctx.on('playStart', () => { tipFix = null; rec.reset(); runShots = runTracks = 0; hp = 0; });
 
   // ------------------------------------------------------------------ keeping
   function save() {
@@ -92,10 +92,10 @@ export function init(ctx) {
   addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   // one line for the results screen, from this run only
-  let tipFix = null;
+  let tipFix = null; const HANDS = new Set(['float', 'fight', 'over', 'corr', 'knock']); // the course trains these
   ctx.coachTip = () => {
     tipFix = null;
-    try { const r = analyze(runShots >= 25 ? shots.slice(-runShots) : [], runTracks >= MIN_TRACK ? tracks.slice(-runTracks) : [], null, null, conf(), 25), f = r.findings[0]; if (f && f.set && !sum.undo) tipFix = f; return f ? tipFix ? f.short || `${f.title}. ${f.why}` : `${f.title}. ${f.fix}` : ''; } catch (e) { console.error('coach', e); return ''; }
+    try { const r = analyze(runShots >= 25 ? shots.slice(-runShots) : [], runTracks >= MIN_TRACK ? tracks.slice(-runTracks) : [], null, null, conf(), 25), f = r.findings[0]; if (f && f.set && !('steady' in f.set) && !sum.undo) tipFix = f; return f ? tipFix || HANDS.has(f.id) ? `${f.short || `${f.title}. ${f.why}`}${HANDS.has(f.id) ? ' AI COACH > STEADY HANDS trains exactly this.' : ''}` : `${f.title}. ${f.fix}` : ''; } catch (e) { console.error('coach', e); return ''; }
   };
   // the same fix as in the report, right on the results screen
   ctx.on('resultsShown', () => { const b = $('resFix'); b.classList.toggle('hidden', !tipFix); if (tipFix) { b.textContent = setText(tipFix.set); b.disabled = false; } });
@@ -136,6 +136,7 @@ export function init(ctx) {
   function put(v) { for (const k in v) { S[k] = v[k]; const el = $(INPUT[k]); if (el) { if (typeof v[k] === 'boolean') el.checked = v[k]; else { el.value = v[k]; const o = el.parentElement.querySelector('output'); if (o) o.textContent = v[k]; } } ctx.emit('setting', k, v[k]); } ctx.saveSettings(); }
   function trySet(nw) { save(); const old = {}; for (const k in nw) old[k] = S[k]; sum.undo = { v: Object.assign(old, sum.undo ? sum.undo.v : null), at: Date.now() }; put(nw); store(); report = null; }
   function trySens(k) { const nw = {}; for (const n of ['touch', 'gyroScale', 'mouse']) nw[n] = Math.round(S[n] * k * 1000) / 1000; trySet(nw); ctx.ui.toast(`Sensitivity ${k < 1 ? '−' : '+'}${Math.round(Math.abs(1 - k) * 100)}%`); render(); }
+  ctx.coachSet = (v) => { trySet(v); ctx.ui.toast('Set. Play a drill, then I compare it with before.'); render(); }; ctx.coachTrying = () => !!sum.undo;
   // did the change help? the shots since then against as many from before
   function trial() {
     const at = sum.undo.at / 1000, a = shots.filter((s) => s.time > at), b = shots.filter((s) => s.time <= at).slice(-Math.max(60, a.length)), v = sum.undo.v, what = Object.keys(v).filter((k) => v[k] !== S[k] && (k !== 'mouse' || !('touch' in v))).map((k) => `${NAME[k]} ${show(v[k])} → ${show(S[k])}`).join(', ');
@@ -204,6 +205,7 @@ export function init(ctx) {
     const secs = Math.round(tracks.length * 1.6);
     const state = status === 'learning' ? 'Learning from your shots …' : r.model ? (r.model.ok ? `Model trained on ${r.model.n} of your shots. On shots it had not seen it ranks a hit above a miss ${pc(r.model.auc)} of the time (50% = guessing).` : `Model trained on ${r.model.n} shots, but your misses follow no pattern it can predict yet. The findings below come from direct measurements.`) : '';
     let h = `<div class="cTop"><div><h3>AI AIM COACH</h3><p class="cHead">${need ? 'Play a few drills or duels. I watch how your aim moves around every shot and learn what makes <b>you</b> hit or miss.' : headline(r)}</p><p class="cNote">${shots.length} shots and ${secs} s of tracking analysed. ${state} Runs on this device, nothing is sent anywhere.</p></div></div>`;
+    h += ctx.course.html();
     if (need) {
       h += `<div class="cNeed">${bar(Math.min(MIN_SHOTS, shots.length), MIN_SHOTS, HIT, 'Clicks', `${Math.min(MIN_SHOTS, shots.length)} / ${MIN_SHOTS}`)}${bar(Math.min(MIN_TRACK, tracks.length), MIN_TRACK, HIT, 'Tracking', `${Math.min(13, secs)} / 13 s`)}</div><button class="big" data-play="wall,pin,strafe,smooth" data-name="First check">START THE FIRST CHECK (4 DRILLS, 4 MIN)</button>`;
       root.innerHTML = h; bind(); return;
@@ -213,7 +215,7 @@ export function init(ctx) {
     if (!plan.length) plan.push('wall', 'smooth'); const ids = ['sixer', ...plan.filter((d) => d !== 'sixer'), 'coach'];
     h += `<div class="row cGo"><button class="big half" data-play="${ids.join(',')}" data-name="Coach plan">TODAY'S PLAN<small>${ids.map((i) => scen(i).name).join(' · ')}</small></button><button class="big half alt" data-play="coach" data-name="AI Drill">AI DRILL<small>targets placed where you miss</small></button></div>`;
     if (sum.undo) h += `<div class="cUndo"><span>${trial()}</span><button data-undo>UNDO</button><button data-keep>KEEP IT</button></div>`;
-    h += `<div class="cCards">${r.findings.slice(0, 6).map((f, i) => `<div class="cCard${i < 3 ? ' lead' : ''}"><h4><span>${i + 1}</span>${f.title}</h4><p>${f.why}</p><p class="fix">${f.fix}</p><div class="cFoot"><small>${f.conf} · worth up to about ${Math.max(1, Math.round(f.gain * 100))}% more hits</small><div>${f.set && !sum.undo ? `<button data-set='${JSON.stringify(f.set)}'>${setText(f.set)}</button>` : ''}${f.sens && Math.abs(1 - f.sens) > 0.015 && !sum.undo ? `<button data-sens="${f.sens}">TRY ${f.sens < 1 ? '−' : '+'}${Math.round(Math.abs(1 - f.sens) * 100)}% SENS</button>` : ''}${f.drills.filter((d) => scen(d)).slice(0, 2).map((d) => `<button class="go" data-play="${d}" data-name="${scen(d).name}">${scen(d).name}</button>`).join('')}</div></div></div>`).join('') || '<div class="cCard"><h4>No clear mistake found</h4><p>Your numbers are even in every direction and situation I can measure. Keep playing: small habits show up with more shots.</p></div>'}</div>`;
+    h += `<div class="cCards">${r.findings.slice(0, 6).map((f, i) => `<div class="cCard${i < 3 ? ' lead' : ''}"><h4><span>${i + 1}</span>${f.title}</h4><p>${f.why}</p><p class="fix">${f.fix}</p><div class="cFoot"><small>${f.conf} · worth up to about ${Math.max(1, Math.round(f.gain * 100))}% more hits</small><div>${HANDS.has(f.id) ? '<button class="go" data-cgo>STEADY HANDS</button>' : ''}${f.set && !sum.undo ? `<button data-set='${JSON.stringify(f.set)}'>${'steady' in f.set ? 'AIM HELP: ' + setText(f.set).slice(4) : setText(f.set)}</button>` : ''}${f.sens && Math.abs(1 - f.sens) > 0.015 && !sum.undo ? `<button data-sens="${f.sens}">TRY ${f.sens < 1 ? '−' : '+'}${Math.round(Math.abs(1 - f.sens) * 100)}% SENS</button>` : ''}${f.drills.filter((d) => scen(d)).slice(0, HANDS.has(f.id) ? 1 : 2).map((d) => `<button class="go" data-play="${d}" data-name="${scen(d).name}">${scen(d).name}</button>`).join('')}</div></div></div>`).join('') || '<div class="cCard"><h4>No clear mistake found</h4><p>Your numbers are even in every direction and situation I can measure. Keep playing: small habits show up with more shots.</p></div>'}</div>`;
     h += `<p class="label full">Skills</p><div class="cSkills">${r.skills.map((s) => { const [sv, d] = spark(s.id); return `<div><span>${s.name}<small>${s.t}</small></span><i class="mtr"><b style="width:${s.v}%"></b></i><em>${s.v}</em>${sv}<u>${Math.abs(d) >= 3 ? (d > 0 ? '▲ ' : '▼ ') + Math.abs(d) : ''}</u></div>`; }).join('')}</div>`;
     h += '<p class="label full">In detail</p><div class="cGrid">';
     if (C.map) h += box('Flick map', 'Hit rate by direction and distance. Brighter = more hits. Tap a field.', flickMap(C.map) + `<p class="cLeg" id="cMapT">${mapText(C)}</p>`);
@@ -230,7 +232,7 @@ export function init(ctx) {
   }
   function mapText(C) { if (!picked) { const w = C.oct.filter((o) => o.n >= 8).sort((a, b) => a.hit - b.hit)[0]; return w ? `<span>Lowest: ${w.name}, ${pc(w.hit)} of ${w.n} shots</span>` : '<span>Outlined fields have too few shots</span>'; } const [o, k] = picked.split(',').map(Number), c = C.map[o][k]; return `<span>${DIRS[o]}, ${['short (2-10°)', 'medium (10-25°)', 'long (25°+)'][k]}: ${c.n ? `${pc(c.hit)} of ${c.n} shots, ${Math.round(c.time)} ms` : 'no shots yet'}</span>`; }
   function bind() {
-    root.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => play(b.dataset.play.split(','), b.dataset.name)));
+    ctx.course.bind(root); root.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => play(b.dataset.play.split(','), b.dataset.name)));
     root.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { trySet(JSON.parse(b.dataset.set)); ctx.ui.toast('Set. Play a drill, then I compare it with before.'); render(); }));
     root.querySelectorAll('[data-sens]').forEach((b) => b.addEventListener('click', () => trySens(+b.dataset.sens)));
     root.querySelectorAll('.cMap path').forEach((p) => p.addEventListener('click', () => { picked = picked === p.dataset.c ? null : p.dataset.c; render(); }));

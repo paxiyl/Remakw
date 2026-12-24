@@ -14,6 +14,7 @@ import * as ModNet from './net.js';
 import * as ModReplay from './replay.js';
 import { C as RC, F as RF, E as RE, EF as REF, EV, WAVES, CORE, ENT, TGT, MAX_ENT, MAX_TGT } from './replaycore.js';
 import * as ModBench from './bench.js';
+import * as ModCourse from './course.js';
 import * as ModCoach from './coachui.js';
 import { createBotAI, STYLES } from './botai.js';
 import { createTraining } from './training.js';
@@ -23,7 +24,7 @@ import { Steady } from './steady.js';
 
 // ------------------------------------------------------------------ settings
 // An imported backup is written on the next start, before any module reads or saves.
-const BACKUP_KEYS = ['aimyard.settings', 'aimyard.stats', 'aimyard.progress', 'aimyard.chPresets', 'aimyard.customDrills', 'aimyard.coach'];
+const BACKUP_KEYS = ['aimyard.settings', 'aimyard.stats', 'aimyard.progress', 'aimyard.chPresets', 'aimyard.customDrills', 'aimyard.coach', 'aimyard.course'];
 try {
   const pend = localStorage.getItem('aimyard.import');
   if (pend) { localStorage.removeItem('aimyard.import'); const o = JSON.parse(pend); for (const k of BACKUP_KEYS) if (typeof o[k] === 'string') localStorage.setItem(k, o[k]); }
@@ -48,8 +49,8 @@ const DEFAULTS = {
   botStyle: 'mixed', botJump: 15, botRail: 1, botRailTell: true, botRetreat: 'smart', botDash: true, botAdapt: false,
   // 3.0: match and training
   matchMode: 'endless', engine: 'native', trainAutoFire: false, trainCount: 3, trainPace: true, roomTheme: 'carbon', killSnd: 'chime',
-  // 3.7: steady aim (steady.js), 0 = the raw input of older versions
-  steady: 5, steadySwipe: true, steadyTap: true,
+  // 3.7: steady aim (steady.js), 0 = raw input, the hands as they are
+  steady: 0, steadySwipe: true, steadyTap: true,
 };
 let savedRaw = localStorage.getItem('aimyard.settings');
 let saved = {};
@@ -64,6 +65,8 @@ const saveSettings = () => localStorage.setItem('aimyard.settings', JSON.stringi
 // 2.4: dynamic resolution made phones render at 60% (soft, blurry image); it is
 // now opt-in, so switch it off once for everyone who had the old default
 if ((+S.cfgVer || 0) < 24) { S.dynRes = false; S.cfgVer = 24; saveSettings(); }
+// 3.7 switched the input filter on for everybody. It is opt-in now; a level somebody chose stays
+if ((+saved.aimVer || 0) < 38) { if (saved.steady === 5) S.steady = 0; S.aimVer = 38; saveSettings(); }
 
 // ------------------------------------------------------------------ event bus
 const HOOKS = {};
@@ -1612,7 +1615,7 @@ function takeGyro() {
     if (s) { const parts = s.split(','); y = +parts[0] || 0; p = +parts[1] || 0; }
   } else { y = webGyroYaw; p = webGyroPitch; webGyroYaw = webGyroPitch = 0; }
   if (!S.gyro || state !== 'play') return [0, 0];
-  if (S.gyroFire && !firing) return [0, 0];
+  if (S.gyroFire && !firing && !(run && run.sc.dwell)) return [0, 0]; // nothing is fired in the stop and hold drills
   return [y * S.gyroScale, p * S.gyroScale * S.gyroV * (S.gyroInv ? -1 : 1)];
 }
 
@@ -2092,9 +2095,10 @@ function frame(now) {
 
   if (state === 'play') {
     // look: mouse/touch + gyro, applied every frame for lowest latency
-    const [gy, gp] = takeGyro();
+    let [gy, gp] = takeGyro(); const way = run && run.sc.input; // drills for the thumb or the gyro alone
+    if (way === 'thumb') gy = gp = 0; else if (way === 'gyro') thumbDX = thumbDY = 0;
     const D = 180 / Math.PI, beam = firing && (run ? runBeam() : player.weapon === 'beam');
-    steady.set(S.steady, S.steadySwipe, S.steadyTap);
+    steady.set(run && run.sc.raw ? 0 : S.steady, S.steadySwipe, S.steadyTap);
     steady.run(gy * D, gp * D, thumbDX * D, thumbDY * D, rawDt, beam);
     aimIn.gx += gy * D; aimIn.gy += gp * D; aimIn.tx += thumbDX * D; aimIn.ty += thumbDY * D;
     player.yaw += lookDX + steady.x / D; player.pitch += lookDY + steady.y / D;
@@ -2394,7 +2398,7 @@ const ctx = {
   stats: STATS, scenarios: SCENARIOS, aimIn,
 };
 window.__aimyardCtx = ctx;
-for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench], ['replay', ModReplay], ['coach', ModCoach]]) {
+for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench], ['replay', ModReplay], ['course', ModCourse], ['coach', ModCoach]]) {
   try { if (mod.init) mod.init(ctx); } catch (e) { console.error('module ' + name + ' failed to init', e); }
 }
 if (!MAPS[S.map] || (MAP_INFO[S.map] && MAP_INFO[S.map].hidden)) S.map = 'courtyard';

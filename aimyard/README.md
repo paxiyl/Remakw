@@ -1,4 +1,4 @@
-# Aimyard 3.7 source
+# Aimyard 3.8 source
 
 Original arena aim game (three.js). Runs in any browser and as an Android app (native OpenGL ES engine, WebView for the menus, native gyro aiming).
 
@@ -7,7 +7,7 @@ Original arena aim game (three.js). Runs in any browser and as an Android app (n
   `progression.js`, `perf.js`, `rooftops*`, `botai.js` (opponent), `botnav.js` (automatic navigation grid),
   `training.js` + `scenarios.js` (drills, ranks, playlists, custom drills) are modules (see `web/CONTRACT.md`).
   `character.js` is the opponent model and its animation. `nativegl.js` is the page half of the native engine,
-  `bench.js` the speed test. `coach.js` (analysis) + `coachui.js` (recording, report) are the AI aim coach. `steady.js` takes hand shake out of gyro and touch.
+  `bench.js` the speed test. `coach.js` (analysis) + `coachui.js` (recording, report) are the AI aim coach. `course.js` is the Steady Hands course, `steady.js` the optional input filter.
   `replaycore.js` (recorder and file format), `replay.js` (player, list, saving) and `replayvideo.js` (video export) are the replays.
   Multiplayer: `net.js` (client, menu, HUD), `room.js` (match logic: HP, frags, respawns, pickups, clock),
   `peerjs.min.js` (WebRTC library, MIT, see `PEERJS-LICENSE.txt`).
@@ -49,7 +49,12 @@ If an encoder refuses, or gives up after the first pictures, the video starts ag
 with Android's software encoder. The encoder is asked to run at full speed, and what worked and how fast it was is kept for the next video. A way that makes
 fewer than 20 pictures a second is dropped after 5 seconds; the report says where the time went (tests: `fallback`, `slow`). When all of them fail the player gets the reason and a report to copy (`vidLog`).
 
-## Steady aim
+## Steady Hands course
+AI COACH > STEADY HANDS (`course.js`) trains the player's own stop, always on raw input. A test compares thumb only, gyro
+only and both; 15 levels follow (targets get smaller, farther and quicker). Every target gets a verdict from `judge()`:
+dead stop, too far, drifted off (phone or thumb), too short, shot too early. Data: `aimyard.course`.
+
+## Aim help (steady aim, off by default since 3.8)
 `steady.js` sits between the gyro / thumb and the view (never the mouse). Near standstill the view is held by a small
 radius, faster movement passes 1:1, right after a flick and around a tap the hold is stronger, and while the thumb swipes
 fast the gyro counts less. With the beam on the hold is half as strong. It does not know where targets are: this is input
@@ -68,7 +73,7 @@ and shown in the report. Nothing leaves the device. It is not a language model.
 
 ## Settings and saves
 Everything lives in localStorage (`aimyard.settings`, `aimyard.stats`, `aimyard.progress`, `aimyard.chPresets`,
-`aimyard.customDrills`, `aimyard.coach`; raw shots in `aimyard.aim` are not part of backups). Old saves load as they are; the first start of 3.0 also keeps an untouched copy of the
+`aimyard.customDrills`, `aimyard.coach`, `aimyard.course`; raw shots in `aimyard.aim` are not part of backups). Old saves load as they are; the first start of 3.0 also keeps an untouched copy of the
 2.x settings in `aimyard.settings.v2`. SETTINGS > Backup turns all of it into one `AYCFG1-` code and back.
 
 ## Tools
@@ -78,6 +83,8 @@ These need Playwright with Chromium and the `web/` folder being served:
     OLD=8081 node tools/check.mjs 8080 "" upgrade3   (settings of a 3.0 `web/` folder served on 8081 survive the update)
     node tools/coachgame.mjs 8080        (a scripted player with known habits plays; the coach has to find them)
     node tools/coachtest.mjs             (the analysis alone, no browser: simulated players with one fault each)
+    node tools/coursetest.mjs            (Steady Hands without a browser: verdicts, diagnosis, levels)
+    node tools/coursegame.mjs 8080       (the whole course in the real game, played by a shaking phone)
     node tools/steadytest.mjs            (steady aim against simulated shaky hands: steadiness and what it costs)
     node tools/steadygame.mjs 8080       (shaky hands in the real game; the coach names it, its button fixes it)
     node tools/replaytest.mjs 8080 OUTDIR  (replay equals the match, drills, saving, cost, browser video, encoder fallbacks, slow encoders)

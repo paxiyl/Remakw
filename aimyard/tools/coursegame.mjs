@@ -1,0 +1,49 @@
+// The Steady Hands course in the real game, played by hands with a phone that shakes: test, rule, levels, results.
+// usage: node tools/coursegame.mjs <port> [shotdir]
+import { createRequire } from 'module'; const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
+const [port, dir] = process.argv.slice(2); let bad = 0; const ok = (c, n, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, x); if (!c) bad++; };
+const b = await pw.chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await (await b.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true, deviceScaleFactor: dir ? 2 : 1 })).newPage();
+p.on('pageerror', (e) => ok(false, 'page error', e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) ok(false, 'console', m.text().slice(0, 300)); });
+await p.addInitScript(() => { if (sessionStorage.getItem('real')) return; window.__T = 1000; window.__D = 1.7e12; const D0 = Date.now; Date.now = () => (window.__D ? window.__D + window.__T : D0()); performance.now = () => window.__T; window.MessageChannel = class { constructor() { this.port1 = {}; this.port2 = { postMessage() {} }; } }; window.requestAnimationFrame = () => 0;
+  window.__g = [0, 0]; const pop = () => { const s = window.__g.join(','); window.__g = [0, 0]; return s; };
+  window.AimyardNative = { glStart: () => true, glReset() {}, takeGyro: pop, refreshRate: () => 120, recalibrate() {}, hasGyro: () => true, netPoll: () => '', lanStart() {}, lanList: () => '[]', netStop() {}, localIp: () => '', glSubmit: pop }; });
+await p.goto('http://localhost:' + port); await p.waitForFunction(() => window.__aimyardCoach);
+const snap = async (n, sel) => { if (!dir) return; if (sel) await p.evaluate((q) => { const e = document.querySelector(q); if (e) e.scrollIntoView({ block: 'center' }); }, sel); await p.screenshot({ path: `${dir}/${n}.png` }); };
+await p.evaluate(() => {
+  const A = __aimyard, S = A.S, P = A.player, R = 180 / Math.PI, el = document.getElementById('touch'); S.sound = false; S.trainCount = 0.05; S.trainPace = false;
+  let s = 77; const u = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }, W = [];
+  for (let i = 0; i < 10; i++) W.push([6.28 * (i < 5 ? 2 + u() * 2.4 : 7 + u() * 4), (i < 5 ? 0.24 : 0.13), u() * 6, u() * 6]);
+  const H = window.__H = { amp: 1, tx: 700, ty: 200, on: false, shake(t) { let x = 0, y = 0; for (const [w, a, p, q] of W) { x += a * Math.sin(w * t / 1000 + p); y += a * Math.sin(w * t / 1000 + q); } return [x * this.amp, y * this.amp]; } };
+  let last = H.shake(1000);
+  const ev = (type) => { const e = new PointerEvent(type, { pointerId: 5, clientX: H.tx, clientY: H.ty, bubbles: true }); el.dispatchEvent(e); };
+  H.down = () => { H.tx = 700; H.ty = 200; H.on = true; ev('pointerdown'); }; H.up = () => { H.on = false; ev('pointerup'); };
+  // one frame: gyro degrees and thumb degrees (yaw + = left, pitch + = up)
+  H.step = (gy = 0, gp = 0, ty = 0, tp = 0) => { window.__T += 4; const h = H.shake(window.__T); window.__g[0] += (gy + h[0] - last[0]) / R / S.gyroScale; window.__g[1] += (gp + h[1] - last[1]) / R / S.gyroScale / S.gyroV; last = h; if (ty || tp) { const k = S.touch * 0.01 * R; H.tx -= ty / k; H.ty -= tp / k; ev('pointermove'); } A.tick(); };
+  H.at = (t) => { const dx = t.x - P.pos.x, dy = t.y - P.pos.y - 1.55, dz = t.z - P.pos.z; return [Math.atan2(-dx, -dz) * R, Math.atan2(dy, Math.hypot(dx, dz)) * R]; };
+  const mj = (x) => x * x * x * (10 + x * (-15 + 6 * x));
+  H.move = (dy, dp, ms, thumb) => { let f0 = 0; for (let t = 4; t <= ms; t += 4) { const f = mj(t / ms), d = f - f0; f0 = f; if (thumb) H.step(-0.12 * dy * d, -0.12 * dp * d, 1.12 * dy * d, 1.12 * dp * d); else H.step(dy * d, dp * d); } };
+  H.wait = (ms) => { for (let t = 0; t < ms; t += 4) H.step(); };
+  H.play = (id, shots) => { A.startScenario(id); H.wait(120); let n = 0; while (n < shots && A.getRun() && A.getRun().phase === 'go') {
+    const T = A.targets; if (!T.length) { H.wait(20); continue; } const q = T[Math.floor(u() * T.length)]; H.wait(170); const go = (thumb, ms) => { const [y, p] = H.at(q.m.position); H.move((y - P.yaw * R) * (0.97 + 0.04 * u()), (p - P.pitch * R) * (0.97 + 0.04 * u()), ms, thumb); };
+    H.down(); go(true, 230); H.wait(60); H.up(); H.wait(60); go(false, 100); H.wait(130); A.setFiring(true); H.step(); H.step(); A.setFiring(false); H.step(); n++; } return n; };
+});
+// one round: swipe with the thumb (or turn the phone), land, wait until it pops. H.over: flies past by that share
+await p.evaluate(() => { const A = __aimyard, P = A.player, H = __H, R = 180 / Math.PI;
+  H.round = () => { let n = 0; const sc = A.getRun().sc; H.wait(sc.prep * 1000 + 60); while (A.getRun() && A.getRun().phase === 'go' && n++ < 400) { const t = A.targets.slice().sort((a, b) => { const e = (q) => { const [y, p] = H.at(q.m.position); return Math.hypot(y - P.yaw * R, p - P.pitch * R); }; return e(a) - e(b); })[0]; if (!t) { H.wait(20); continue; }
+      H.wait(180); const way = sc.input !== 'gyro', go = (k, ms, th) => { const [y, p] = H.at(t.m.position); H.move((y - P.yaw * R) * k, (p - P.pitch * R) * k, ms, th); };
+      if (way) H.down(); go(1 + (H.over || 0), 240, way); H.wait(20); if (H.over) { H.wait(120); go(1, 140, way); } if (way) H.up(); const born = A.targets.includes(t); if (sc.dwell) { for (let k = 0; k < 6 && A.targets.includes(t); k++) { H.wait(sc.dwell * 1000 + 40); if (A.targets.includes(t)) go(1, 120, way && (H.down(), true)); if (H.on) H.up(); } } else { H.wait(60); A.setFiring(true); H.step(); H.step(); A.setFiring(false); H.step(); } } };
+  H.res = () => ({ name: document.getElementById('resName').textContent, score: document.getElementById('resScore').textContent, head: document.getElementById('resBest').textContent, tip: document.getElementById('resTip').textContent, stats: document.getElementById('resStats').textContent, next: document.getElementById('resNext').textContent, retry: document.getElementById('resRetry').classList.contains('hidden'), fits: [...document.querySelectorAll('#results .row button:not(.hidden)')].every((b) => b.getBoundingClientRect().bottom <= innerHeight) });
+  H.next = () => document.getElementById('resNext').click(); });
+await p.evaluate(() => document.querySelector('[data-tab=tCoach]').click()); await snap('c0'); ok(await p.evaluate(() => !!document.querySelector('[data-ctest]')), 'course offered before anything was played');
+const t = await p.evaluate(() => { const A = __aimyard, H = __H, out = []; A.S.steady = 8; H.amp = 1.6; document.querySelector('[data-ctest]').click(); for (let i = 0; i < 3; i++) { const sc = A.getRun().sc, cue = document.getElementById('reflexMsg').textContent; H.round(); out.push(Object.assign({ cue }, H.res())); if (i < 2) H.next(); } const st = window.__aimyardCtx.course.state(); return { out, t: st.tests[0], lvl: st.lvl }; });
+for (const o of t.out) console.log('     ', o.name, '|', o.cue, '|', o.score, o.head, '|', o.stats, '|', o.tip); await snap('ctest');
+ok(t.out.every((o) => o.fits && o.retry), 'results fit on the screen, no retry in between'); ok(t.t && t.t.ways.thumb.clean > t.t.ways.both.clean + 0.1 && t.t.best === 'thumb', 'the shaking phone is found, aim help 8 does not hide it', t.t && t.t.rule); ok(t.lvl >= 1 && t.lvl <= 4, 'start level', t.lvl);
+const only = await p.evaluate(() => { const A = __aimyard, H = __H, P = A.player; H.next(); H.amp = 0; window.__aimyardCtx.course.startTest(); H.wait(100); const y = P.yaw; H.step(5, 0, 0, 0); H.wait(20); const a = P.yaw - y; H.down(); H.step(0, 0, 5, 0); H.up(); H.wait(20); const b = P.yaw - y; A.openMenu(); window.__T += 700; return [a, b].map((v) => +(v * 57.2958).toFixed(2)); }); ok(only[0] === 0 && Math.abs(only[1] - 5) < 0.01, 'thumb round ignores the gyro', only.join());
+await p.evaluate(() => { document.querySelector('[data-tab=tSet]').click(); document.querySelector('[data-tab=tCoach]').click(); }); await snap('c1', '.cCourse');
+const s = await p.evaluate(() => { const A = __aimyard, H = __H, out = [], st = window.__aimyardCtx.course.state(), l0 = st.lvl; H.amp = 0.25; document.querySelector('[data-cgo]').click(); let n = 0; while (n++ < 8) { H.over = n === 3 ? 0.3 : 0; H.round(); out.push(H.res()); if (/DONE/.test(H.res().next)) break; H.next(); } return { out, l0, l1: st.lvl, log: st.log.filter((x) => x.k !== 'test').map((x) => [x.k, x.way, x.lvl, +x.clean.toFixed(2), x.fault, +x.time.toFixed(2)]) }; });
+for (const o of s.out) console.log('     ', o.name, '|', o.score, o.head, '|', o.stats, '|', o.tip, '|', o.next); console.log('     ', JSON.stringify(s.log)); await snap('cres');
+ok(s.out.length === 5 && s.log[1][0] === 'alone' && s.log[1][1] === 'gyro', 'five rounds, the weak hand alone once'); ok(s.l1 > s.l0, 'calm hands move up', s.l0 + ' -> ' + s.l1); ok(s.log[2][4] === 'over' && /flew past/.test(s.out[2].tip), 'flying past is called by its name'); ok(s.out.every((o) => o.fits), 'results fit');
+const m = await p.evaluate(() => { const A = __aimyard, H = __H, st = window.__aimyardCtx.course.state(), msgs = new Set(); H.next(); H.over = 0; const el = document.getElementById('reflexMsg'), o = new MutationObserver(() => {}); st.lvl = 8; window.__aimyardCtx.course.startSession(); const step = H.step; H.step = (...a) => { step(...a); if (el.textContent) msgs.add(el.textContent); }; H.round(); H.step = step; const r = H.res(); A.openMenu(); return { msgs: [...msgs], r, lvl: st.lvl }; });
+ok(m.msgs.includes('DEAD STOP') && /Stop, then shoot/.test(m.r.name), 'shooting level, verdict after every target', m.msgs.join(' / ') + ' | ' + m.r.stats); const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('aimyard.course')).tests.length); ok(kept === 1, 'saved');
+await b.close(); console.log(bad ? bad + ' FAILED' : 'ALL OK'); process.exit(bad ? 1 : 0);
