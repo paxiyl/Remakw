@@ -19,6 +19,7 @@ import { createBotAI, STYLES } from './botai.js';
 import { createTraining } from './training.js';
 import { makeModel, createAnimator } from './character.js';
 import { createNativeGL } from './nativegl.js';
+import { Steady } from './steady.js';
 
 // ------------------------------------------------------------------ settings
 // An imported backup is written on the next start, before any module reads or saves.
@@ -47,6 +48,8 @@ const DEFAULTS = {
   botStyle: 'mixed', botJump: 15, botRail: 1, botRailTell: true, botRetreat: 'smart', botDash: true, botAdapt: false,
   // 3.0: match and training
   matchMode: 'endless', engine: 'native', trainAutoFire: false, trainCount: 3, trainPace: true, roomTheme: 'carbon', killSnd: 'chime',
+  // 3.7: steady aim (steady.js), 0 = the raw input of older versions
+  steady: 5, steadySwipe: true, steadyTap: true,
 };
 let savedRaw = localStorage.getItem('aimyard.settings');
 let saved = {};
@@ -1370,7 +1373,12 @@ function setWeapon(w) {
 const keys = {};
 let jumpBuf = 0; // a tapped jump is remembered for 120 ms, so tapping just before landing works
 let jumpHeld = false, dashReq = false, dashBuf = 0, testMove = { f: 0, s: 0 };
-let lookDX = 0, lookDY = 0; // radians
+let lookDX = 0, lookDY = 0; // mouse, radians
+let thumbDX = 0, thumbDY = 0, thumbUp = false; // touch, radians
+const steady = new Steady();
+// what the hands did: sums in degrees since the start (gyro, thumb), for the coach
+const aimIn = { gx: 0, gy: 0, tx: 0, ty: 0, taps: 0 };
+function tapped() { steady.pressed(); aimIn.taps++; }
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { jumpHeld = true; if (!e.repeat) jumpBuf = 0.12; }
@@ -1433,7 +1441,7 @@ touchEl.addEventListener('pointerdown', (e) => {
     stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY };
     updateStick();
   } else {
-    lookPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    lookPointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); steady.touched();
   }
 });
 touchEl.addEventListener('pointermove', (e) => {
@@ -1441,13 +1449,13 @@ touchEl.addEventListener('pointermove', (e) => {
   const lp = lookPointers.get(e.pointerId);
   if (lp) {
     const k = S.touch * 0.01;
-    lookDX -= (e.clientX - lp.x) * k; lookDY -= (e.clientY - lp.y) * k;
+    thumbDX -= (e.clientX - lp.x) * k; thumbDY -= (e.clientY - lp.y) * k;
     lp.x = e.clientX; lp.y = e.clientY;
   }
 });
 const endTouch = (e) => {
   if (stick && e.pointerId === stick.id) { stick = null; updateStick(); }
-  lookPointers.delete(e.pointerId);
+  if (lookPointers.delete(e.pointerId) && !lookPointers.size) thumbUp = true;
 };
 touchEl.addEventListener('pointerup', endTouch);
 touchEl.addEventListener('pointercancel', endTouch);
@@ -1535,7 +1543,7 @@ function holdButton(id, down, up, aims) {
       return;
     }
     el.classList.add('down');
-    last = { x: e.clientX, y: e.clientY }; down();
+    last = { x: e.clientX, y: e.clientY }; if (typeof aims === 'function' && aims()) steady.touched(); tapped(); down();
   });
   el.addEventListener('pointermove', (e) => {
     if (editing && drag) {
@@ -1547,12 +1555,12 @@ function holdButton(id, down, up, aims) {
     }
     if (!last || !(typeof aims === 'function' ? aims() : aims)) return;
     const k = S.touch * 0.01;
-    lookDX -= (e.clientX - last.x) * k; lookDY -= (e.clientY - last.y) * k;
+    thumbDX -= (e.clientX - last.x) * k; thumbDY -= (e.clientY - last.y) * k;
     last = { x: e.clientX, y: e.clientY };
   });
   const rel = () => {
     if (editing) { if (drag && drag.x !== undefined) saveLayoutEntry(id, { x: drag.x, y: drag.y }); drag = null; return; }
-    el.classList.remove('down'); last = null; if (up) up();
+    el.classList.remove('down'); if (last && typeof aims === 'function' && aims()) thumbUp = true; last = null; if (up) up();
   };
   el.addEventListener('pointerup', rel); el.addEventListener('pointercancel', rel);
 }
@@ -1615,7 +1623,7 @@ const STATS = JSON.parse(localStorage.getItem('aimyard.stats') || '{}');
 const saveStats = () => localStorage.setItem('aimyard.stats', JSON.stringify(STATS));
 const training = createTraining({
   THREE, S, scene, player, bot, ai, STATS, saveStats, C: { EYE, PH, MAXHP }, emit, sfx, blip,
-  setRun: (r) => { run = r; }, coachTip: (r) => (ctx.coachTip ? ctx.coachTip(r) : ''), rayWorld, botHit, showDamage, wallSparks, hitSparks,
+  setRun: (r) => { run = r; }, coachTip: (r) => (ctx.coachTip ? ctx.coachTip(r) : ''), rayWorld, botHit, showDamage, wallSparks, hitSparks, eye: () => { eyeRay(); return [_o, _d]; },
   popSparks: (p) => killSparks(p, 16, 4.5), hitMark: () => { hitmarkT = 0.08; },
   botFlinch: (head) => { if (bot.model) { bot.model.flinch = 1; bot.model.flinchHead = head; } },
   // is a sphere inside a wall?
@@ -1672,7 +1680,7 @@ function matchCheck(force) {
     firing = false; if (beamGain && actx) beamGain.gain.value = 0;
     training.matchResults((MAP_INFO[loadedMap] || {}).name || 'Duel', `${k} : ${d}`, k > d ? 'YOU WIN' : k < d ? 'THE BOT WINS' : 'DRAW',
       [['Beam', pc(player.beamHits, player.beamShots)], ['Rail', pc(player.railHits, player.railShots)], ['Damage taken', Math.round(dmgTaken)], ['Time', Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0')]],
-      k > d + 4 ? 'Comfortable win. Raise the bot skill or try adaptive difficulty.' : k < d - 4 ? 'Tough one. Drop the skill by one and work on Beam Duel in training.' : 'Close match. That is where you improve fastest.');
+      (ctx.coachTip && ctx.coachTip()) || (k > d + 4 ? 'Comfortable win. Raise the bot skill or try adaptive difficulty.' : k < d - 4 ? 'Tough one. Drop the skill by one and work on Beam Duel in training.' : 'Close match. That is where you improve fastest.'));
   }, 900);
 }
 
@@ -1738,7 +1746,7 @@ function enterPlay() {
   player.air = NET ? NET.rules.air !== false : S.air !== false;
   refreshHitbox();
   resize();
-  state = 'play';
+  state = 'play'; steady.reset(); lookDX = lookDY = thumbDX = thumbDY = 0; thumbUp = false;
   menuEl.classList.add('hidden'); hudEl.classList.remove('hidden');
   if (isTouch) {
     touchEl.classList.remove('hidden');
@@ -1800,6 +1808,9 @@ bindSetting('sGyroFire', 'gyroFire', 'bool');
 bindSetting('sGyroScale', 'gyroScale', 'num');
 bindSetting('sGyroInv', 'gyroInv', 'bool');
 bindSetting('sTouch', 'touch', 'num');
+bindSetting('sSteady', 'steady', 'num');
+bindSetting('sSteadySwipe', 'steadySwipe', 'bool');
+bindSetting('sSteadyTap', 'steadyTap', 'bool');
 bindSetting('sMouse', 'mouse', 'num');
 bindSetting('sFov', 'fov', 'num');
 bindSetting('sHitbox', 'hitbox', 'str');
@@ -2082,9 +2093,13 @@ function frame(now) {
   if (state === 'play') {
     // look: mouse/touch + gyro, applied every frame for lowest latency
     const [gy, gp] = takeGyro();
-    player.yaw += lookDX + gy;
-    player.pitch += lookDY + gp;
-    lookDX = lookDY = 0;
+    const D = 180 / Math.PI, beam = firing && (run ? runBeam() : player.weapon === 'beam');
+    steady.set(S.steady, S.steadySwipe, S.steadyTap);
+    steady.run(gy * D, gp * D, thumbDX * D, thumbDY * D, rawDt, beam);
+    aimIn.gx += gy * D; aimIn.gy += gp * D; aimIn.tx += thumbDX * D; aimIn.ty += thumbDY * D;
+    player.yaw += lookDX + steady.x / D; player.pitch += lookDY + steady.y / D;
+    if (thumbUp) { const q = steady.lifted(); if (q) { player.yaw += q[0] / D; player.pitch += q[1] / D; } }
+    lookDX = lookDY = thumbDX = thumbDY = 0; thumbUp = false;
     player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch));
 
     let fwd = 0, side = 0;
@@ -2376,7 +2391,7 @@ const ctx = {
   sfx, blip, audio: () => actx,
   unlockables: [],
   progress: null,
-  stats: STATS, scenarios: SCENARIOS,
+  stats: STATS, scenarios: SCENARIOS, aimIn,
 };
 window.__aimyardCtx = ctx;
 for (const [name, mod] of [['maps', ModMaps], ['rooftops', ModRoof], ['graphics', ModGfx], ['crosshair', ModCross], ['viewmodel', ModVM], ['progression', ModProg], ['perf', ModPerf], ['net', ModNet], ['bench', ModBench], ['replay', ModReplay], ['coach', ModCoach]]) {

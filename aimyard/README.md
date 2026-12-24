@@ -1,4 +1,4 @@
-# Aimyard 3.6.1 source
+# Aimyard 3.7 source
 
 Original arena aim game (three.js). Runs in any browser and as an Android app (native OpenGL ES engine, WebView for the menus, native gyro aiming).
 
@@ -7,7 +7,7 @@ Original arena aim game (three.js). Runs in any browser and as an Android app (n
   `progression.js`, `perf.js`, `rooftops*`, `botai.js` (opponent), `botnav.js` (automatic navigation grid),
   `training.js` + `scenarios.js` (drills, ranks, playlists, custom drills) are modules (see `web/CONTRACT.md`).
   `character.js` is the opponent model and its animation. `nativegl.js` is the page half of the native engine,
-  `bench.js` the speed test. `coach.js` (analysis) + `coachui.js` (recording, report) are the AI aim coach.
+  `bench.js` the speed test. `coach.js` (analysis) + `coachui.js` (recording, report) are the AI aim coach. `steady.js` takes hand shake out of gyro and touch.
   `replaycore.js` (recorder and file format), `replay.js` (player, list, saving) and `replayvideo.js` (video export) are the replays.
   Multiplayer: `net.js` (client, menu, HUD), `room.js` (match logic: HP, frags, respawns, pickups, clock),
   `peerjs.min.js` (WebRTC library, MIT, see `PEERJS-LICENSE.txt`).
@@ -49,7 +49,17 @@ If an encoder refuses, or gives up after the first pictures, the video starts ag
 with Android's software encoder. The encoder is asked to run at full speed, and what worked and how fast it was is kept for the next video. A way that makes
 fewer than 20 pictures a second is dropped after 5 seconds; the report says where the time went (tests: `fallback`, `slow`). When all of them fail the player gets the reason and a report to copy (`vidLog`).
 
+## Steady aim
+`steady.js` sits between the gyro / thumb and the view (never the mouse). Near standstill the view is held by a small
+radius, faster movement passes 1:1, right after a flick and around a tap the hold is stronger, and while the thumb swipes
+fast the gyro counts less. With the beam on the hold is half as strong. It does not know where targets are: this is input
+filtering, not aim assist. SETTINGS > Aiming: `steady` 0 to 10 (0 = raw input as in 3.6), `steadySwipe`, `steadyTap`.
+In simulation level 5 costs a player 25 to 90 ms on the last correction before a shot; the flick itself is not delayed.
+
 ## AI aim coach
+It records gyro, thumb and the resulting aim separately, so it can tell which of them floats after a flick (`wob`, `wobG`,
+`wobT`). Findings can carry `set`: settings applied with one tap, compared with the shots before, with undo.
+
 Records the aim path (125 samples a second) around every click and while the beam is held, reduces each shot to about
 25 numbers and keeps the last 1200 shots in `aimyard.aim`. Direct statistics find habits (overshoot, weak directions,
 reaction, tracking delay ...); three small neural networks trained on the device from the player's own shots predict
@@ -67,7 +77,9 @@ These need Playwright with Chromium and the `web/` folder being served:
     node tools/calibrate.mjs 8080 5      (simulated players on every drill; prints the rank thresholds)
     OLD=8081 node tools/check.mjs 8080 "" upgrade3   (settings of a 3.0 `web/` folder served on 8081 survive the update)
     node tools/coachgame.mjs 8080        (a scripted player with known habits plays; the coach has to find them)
-    node tools/coachtest.mjs             (the analysis alone, no browser: 15 simulated players with one fault each)
+    node tools/coachtest.mjs             (the analysis alone, no browser: simulated players with one fault each)
+    node tools/steadytest.mjs            (steady aim against simulated shaky hands: steadiness and what it costs)
+    node tools/steadygame.mjs 8080       (shaky hands in the real game; the coach names it, its button fixes it)
     node tools/replaytest.mjs 8080 OUTDIR  (replay equals the match, drills, saving, cost, browser video, encoder fallbacks, slow encoders)
     tools/enginetest/                    (runs GlEngine.java on a PC driver and compares the pictures with the browser)
 The rank thresholds come from simulated players, not from real ones. Adjust `TIERS` in `web/scenarios.js`

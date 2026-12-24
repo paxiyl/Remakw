@@ -260,6 +260,7 @@ button.danger { border-color: #ff6a5a; color: #ffb3a9; }
 #resBest.pb { color: #ffc94d; }
 #resStats { justify-content: flex-start; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: #a9b6c2; margin: 10px 0 6px; }
 #resStats b { color: #fff; font-variant-numeric: tabular-nums; }
+#results #resFix { font-size: 14px; line-height: 1.25; background: transparent; color: #46e6f0; border: 2px solid #46e6f0; white-space: normal; } #results #resFix:disabled { color: #dfe8ef; border-color: rgba(255,255,255,.2); }
 #resTip { margin: 0; font-size: 13.5px; line-height: 1.45; color: #dfe8ef; }
 .ladder { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; height: 8px; }
 .ladder i { background: linear-gradient(90deg, var(--rkc) var(--f), rgba(255,255,255,.13) var(--f)); border-radius: 2px; }

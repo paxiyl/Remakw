@@ -56,7 +56,7 @@
         <div class="resBox"><div id="resHist"></div><small id="resHistT"></small></div>
       </div>
     </div>
-    <div class="row"><button id="resNext" class="big half hidden">NEXT</button><button id="resRetry" class="big half">RETRY</button><button id="resMenu" class="big half alt">MENU</button></div>
+    <div class="row"><button id="resNext" class="big half hidden">NEXT</button><button id="resRetry" class="big half">RETRY</button><button id="resMenu" class="big half alt">MENU</button><button id="resFix" class="big half hidden"></button></div>
   </div>
 </div>
 
@@ -142,6 +142,9 @@
           <label>Gyro vertical ratio <input type="range" id="sGyroV" min="0.3" max="2" step="0.05"><output></output></label>
           <label>Invert gyro vertical <input type="checkbox" id="sGyroInv"></label>
           <label>Touch look speed <input type="range" id="sTouch" min="0.05" max="0.6" step="0.01"><output></output></label>
+          <label>Steady aim: holds the crosshair still when you stop (0 = off) <input type="range" id="sSteady" min="0" max="10" step="1"><output></output></label>
+          <label>Quiet the gyro while the thumb swipes <input type="checkbox" id="sSteadySwipe"></label>
+          <label>Absorb the shake of taps and lifting the thumb <input type="checkbox" id="sSteadyTap"></label>
           <label>Mouse sensitivity <input type="range" id="sMouse" min="0.2" max="4" step="0.05"><output></output></label>
           <label>Swiping on the fire button aims <input type="checkbox" id="sFireAim"></label>
           <button id="calib">RECALIBRATE GYRO (LAY PHONE STILL)</button>

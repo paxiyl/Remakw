@@ -59,9 +59,11 @@ const play = async ([id, reps]) => {
             // moving targets: aim at where it will be, judged by its speed
             const a = at(cur), ty = a[0] + mv.ey, tp = a[1] + mv.ep;
             P.yaw = mv.y0 + wrap(ty - mv.y0) * s; P.pitch = mv.p0 + (tp - mv.p0) * s;
-            if (f >= 1) {
+            if (f >= 1 && sc.dwell && Math.hypot(mv.ey, mv.ep) < Math.atan2(cur.r, a[2])) { // stop and hold: the hand shakes until the target pops
+const q = [0.5, 0.42, 0.34, 0.27, 0.2, 0.15][k] / 57.3; ny += -ny * 12 * DT + g() * q * Math.sqrt(24 * DT); np += -np * 12 * DT + g() * q * 0.8 * Math.sqrt(24 * DT); P.yaw += ny; P.pitch += np; mv.ey *= 1 - DT * 4; mv.ep *= 1 - DT * 4;
+            } else if (f >= 1) {
               const off = Math.hypot(mv.ey, mv.ep), ra = Math.atan2(cur.r, a[2]);
-              if (off > ra && Math.random() < L.check[k]) { const s0 = Math.max(L.min[k], off * L.k[k] * 1.5); mv = { o: mv.o, t: 0, T: 0.11 + L.a[k] * 0.4, y0: P.yaw, p0: P.pitch, ey: g() * s0, ep: g() * s0 }; }
+              if (off > ra && (sc.dwell || Math.random() < L.check[k])) { const s0 = Math.max(L.min[k], off * L.k[k] * 1.5); mv = { o: mv.o, t: 0, T: 0.11 + L.a[k] * 0.4, y0: P.yaw, p0: P.pitch, ey: g() * s0, ep: g() * s0 }; }
               else { A.setFiring(true); mv = null; wait = 0; }
             }
           }

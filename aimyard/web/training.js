@@ -180,6 +180,7 @@ export function createTraining(core) {
   }
   function shot(o, d) {
     const sc = run.sc;
+    if (sc.dwell) { msg('No shooting here: stop and hold'); return; }
     if (sc.cd) { if (run.elapsed - (run.lastShot === undefined ? -9 : run.lastShot) < sc.cd) return; run.lastShot = run.elapsed; }
     run.shots++;
     const bw = core.rayWorld(o, d, 200);
@@ -215,6 +216,18 @@ export function createTraining(core) {
     core.emit('hit', { weapon: 'rail', dmg: 0, headshot: false, point: pos, distance: o.distanceTo(pos), scenario: true });
     reward(pos, run.elapsed - best.born);
     drop(best); respawn(sc);
+  }
+  // 'Stop and Hold': the crosshair has to stay on a sphere. Slipping off throws the progress away
+  function dwellStep(sc, dt) {
+    const [o, d] = core.eye(), x = rayTargets(o, d, 200), t = x < 200 ? rayT : null, old = run.on;
+    if (old && old !== t) { run.on = null; if (targets.includes(old)) { old.m.material.emissiveIntensity = 0.2; if (run.held > 0.04) { run.streak = 0; run.slips++; } } }
+    if (!t) return;
+    if (run.on !== t) { run.on = t; run.held = 0; if (run.elapsed - (t.left || -9) > 0.03) run.shots++; }
+    run.held += dt; t.left = run.elapsed; t.m.material.emissiveIntensity = 0.2 + 0.8 * Math.min(1, run.held / sc.dwell);
+    if (run.held < sc.dwell) return;
+    const e = errTo(o, d, t.m.position, t.r); if (run.samples.length < 400) run.samples.push({ x: e.x, y: e.y, hit: true, over: 0 });
+    if (els.msg.textContent) msg(''); run.on = null; reward(t.m.position, Math.max(0, run.elapsed - Math.max(t.born, run.lastPop || 0) - sc.dwell)); run.lastPop = run.elapsed;
+    core.sfx.pop(); drop(t); respawn(sc);
   }
   // one beam tick (20 per second). Returns the distance to what was hit, or Infinity.
   function beamTick(o, d, tw) {
@@ -278,7 +291,7 @@ export function createTraining(core) {
     const st = sc.start || (sc.map === 'pit' ? [0, 14] : [0, 6]);
     player.pos.set(st[0], 0.01, st[1]); player.vel.set(0, 0, 0); player.yaw = 0; player.pitch = 0; player.hp = MAXHP; player.prev.copy(player.pos); player.rpos.copy(player.pos); player.railCd = 0;
     setRun({ id, sc, phase: 'count', count: S.trainCount === undefined ? 3 : Math.max(0.05, +S.trainCount), elapsed: 0, left: sc.time || 0, score: 0, hits: 0, shots: 0, kills: 0, streak: 0, bestStreak: 0, expired: 0, wrong: 0,
-      killTimes: [], reacts: [], early: 0, misses: 0, round: 0, rPhase: 'wait', goIn: 0, goAt: 0, pauses: [], samples: [], sampleN: 0, lagSum: 0, lagN: 0, tl: [], launch: 0, dealt: 0, taken: 0, frags: 0, deaths: 0, accT: -1 });
+      killTimes: [], reacts: [], early: 0, misses: 0, round: 0, rPhase: 'wait', goIn: 0, goAt: 0, pauses: [], samples: [], sampleN: 0, lagSum: 0, lagN: 0, tl: [], launch: 0, dealt: 0, taken: 0, frags: 0, deaths: 0, accT: -1, on: null, held: 0, slips: 0 });
     const beam = sc.kind === 'track' || sc.kind === 'orbs' || (sc.kind === 'duel' && sc.weapon !== 'rail');
     player.weapon = beam ? 'beam' : 'rail';
     const useBot = !!sc.bot;
@@ -330,6 +343,7 @@ export function createTraining(core) {
       if (!targets.length && run.goIn <= 0) { const red = Math.random() < 0.32; const t = spawnTarget(sc, null, red ? '#ff3344' : '#00ff9c'); t.red = red; }
       for (const t of targets.slice()) if (run.elapsed - t.born > (t.red ? 0.85 : 1.0)) { if (!t.red) { run.score -= 50; run.expired++; msg('Too slow'); } else { run.score += 60; msg('Good hold'); } drop(t); run.goIn = rnd(0.35, 1.1); }
     }
+    if (sc.dwell) dwellStep(sc, dt);
     const A = area(sc);
     for (const t of targets.slice()) {
       if (sc.moving) { const p = t.m.position, X = 7.5 * sc.spread; p.x += t.vx * dt; if (Math.abs(p.x) > X) { t.vx = -t.vx; p.x = Math.sign(p.x) * X; } }
@@ -385,7 +399,12 @@ export function createTraining(core) {
   // ------------------------------------------------------------------ finish
   function coach(r, acc) {
     const sc = r.sc, tips = [];
-    if (sc.kind === 'targets' || sc.kind === 'skeet') {
+    if (sc.dwell) {
+      if (r.hits < 5) return 'Flick to the target, stop, and let the crosshair stand on it. No shooting needed.';
+      if (acc < 60) tips.push(`You slipped off ${r.slips} times. Come in slower for the last bit of the flick: the hand should be at rest when the crosshair touches the target.`);
+      else if (acc < 85) tips.push('Good stops. Now relax the grip right after the flick: a squeezing hand shakes.');
+      else tips.push('You stop dead. Go faster, or take the smaller targets of Anchor.');
+    } else if (sc.kind === 'targets' || sc.kind === 'skeet') {
       const ov = r.samples.filter((s) => s.over && Math.abs(s.over) < 6).map((s) => s.over), m = avg(ov);
       const bx = avg(r.samples.filter((s) => Math.abs(s.x) < 6).map((s) => s.x));
       if (r.shots < 5) return 'Not enough shots for a tip. Go again.';
@@ -423,6 +442,7 @@ export function createTraining(core) {
     else {
       const kt = avg(r.killTimes);
       stats = [['Hits', r.hits], ['Accuracy', acc + '%'], ['Avg time to hit', kt ? Math.round(kt * 1000) + ' ms' : '--'], ['Best streak', r.bestStreak]];
+      if (sc.dwell) stats = [['Popped', r.hits], ['Stopped first try', acc + '%'], ['Slipped off', r.slips], ['Time per target', (r.hits ? (sc.time / r.hits).toFixed(2) : '--') + ' s']];
       if (sc.life || r.expired) stats.push(['Escaped', r.expired]);
     }
     const st = STATS[id] || (STATS[id] = { best: null, runs: [] });
@@ -508,7 +528,7 @@ export function createTraining(core) {
     const nx = $('resNext'), more = queue && queue.i < queue.ids.length - 1;
     nx.classList.toggle('hidden', !queue);
     if (queue) { const n = more ? scen(queue.ids[queue.i + 1]) : null; nx.textContent = more ? 'NEXT: ' + (n ? n.name : '').toUpperCase() : 'ROUTINE DONE'; }
-    renderList();
+    renderList(); core.emit('resultsShown');
   }
   function matchResults(title, headline, sub, stats, tip) { // free duels with a limit use the same screen
     core.setState('results'); showResultsPanel(true);
@@ -516,7 +536,7 @@ export function createTraining(core) {
     $('resStats').innerHTML = stats.map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join(''); $('resTip').textContent = tip || '';
     $('resHist').innerHTML = ''; $('resHistT').textContent = '';
     for (const x of ['resScatBox', 'resPaceBox', 'resNext']) $(x).classList.add('hidden');
-    $('results').classList.add('match'); $('resRetry').textContent = 'REMATCH';
+    core.emit('resultsShown'); $('results').classList.add('match'); $('resRetry').textContent = 'REMATCH';
   }
   $('resNext').addEventListener('click', () => {
     if (!queue) return;

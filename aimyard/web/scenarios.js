@@ -7,6 +7,8 @@
 // area     spawn volume { x:[a,b], y:[a,b], z:[a,b] } or arc: degrees left/right of the player
 // life     seconds before a sphere shrinks away (counts as missed)
 // hp       orbs: beam ticks needed to pop one (0 = endless tracking)
+// dwell    seconds the crosshair has to stay on a sphere to pop it (nothing is shot). Every arrival
+//          counts as a try, so accuracy = how often you stopped at the first attempt
 // lock     the player cannot walk
 // tiers    score needed for each rank (see RANKS)
 //
@@ -41,6 +43,10 @@ export const SCENARIOS = {
   headline: click({ cat: 'click', name: 'Headline', desc: 'Everything sits at head height. Keep the crosshair level.', count: 2, radius: 0.24, area: { x: [-9, 9], y: [1.5, 1.7], z: [-12, -6] } }),
   ladder: click({ cat: 'click', name: 'Ladder', desc: 'Up and down only: the axis everybody forgets to train.', count: 2, radius: 0.32, gapK: 3, area: { x: [-0.9, 0.9], y: [0.5, 7.5], z: [-9, -9] } }),
   blink: click({ cat: 'click', name: 'Blink', desc: 'Each target shrinks away in moments. Hesitate and it is gone.', count: 2, radius: 0.5, spread: 1.1, life: 1.5 }),
+
+  plant: click({ cat: 'click', name: 'Stop and Hold', desc: 'No shooting. Flick onto the target, stop dead and stay on it until it pops. Slip off and it starts again.', radius: 0.42, dwell: 0.35 }),
+  anchor: click({ cat: 'click', name: 'Anchor', desc: 'Smaller targets and a longer hold. The crosshair has to stand like a rock.', radius: 0.27, dwell: 0.6 }),
+  chain: click({ cat: 'click', name: 'Stop and Switch', desc: 'Four targets, no shooting. Land, hold for a moment, go to the next. Learn the stop, not the click.', count: 4, radius: 0.36, spread: 1.2, dwell: 0.22 }),
 
   // ---- moving clicks
   drift: click({ cat: 'dyn', name: 'Drifters', desc: 'Targets slide across the wall. Flick, then correct.', count: 2, radius: 0.38, spread: 1.1, moving: true }),
@@ -126,6 +132,9 @@ export const TIERS = {
   headline: [3200, 5000, 6200, 8400, 10000, 12000],
   ladder: [6200, 8500, 12000, 14000, 17000, 20000],
   blink: [930, 2800, 6800, 9600, 14000, 17000],
+  plant: [3800, 5000, 6600, 7200, 8600, 9300],
+  anchor: [430, 1400, 2900, 4900, 5600, 6500],
+  chain: [5500, 7400, 9100, 11000, 12000, 13000],
   drift: [3800, 5600, 7400, 9800, 13000, 15000],
   toss: [2300, 6100, 8800, 11000, 13000, 17000],
   comet: [950, 2200, 4200, 7600, 9700, 12000],

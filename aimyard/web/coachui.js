@@ -1,6 +1,6 @@
 // AI aim coach, page half: watches the aim while playing, keeps the records, trains the
 // model when the report is opened and draws the report (AI COACH tab). Analysis: coach.js.
-import { AimRecorder, HitModel, analyze, nextTarget, pack, unpack, SHOT, TRACK, FIGHT0, DIRS, MIN_SHOTS, MIN_TRACK } from './coach.js';
+import { AimRecorder, HitModel, analyze, nextTarget, pack, unpack, quant, SHOT, TRACK, FIGHT0, DIRS, MIN_SHOTS, MIN_TRACK } from './coach.js';
 
 const RAW = 'aimyard.aim', SUM = 'aimyard.coach', MAX_S = 1200, MAX_T = 400;
 const HIT = '#1fa7b5', MISS = '#e07a1f'; // validated pair, colour-blind safe on the dark panel
@@ -31,6 +31,10 @@ export function init(ctx) {
     }
     q.yaw = yaw; q.pitch = pitch; q.rx = Math.atan2(r, d); q.ry = Math.atan2(ry, d); q.dist = d; return q;
   }
+  const conf = () => ({ steady: S.steady, steadySwipe: S.steadySwipe, steadyTap: S.steadyTap, gyroScale: S.gyroScale, touch: S.touch, gyro: S.gyro });
+  // the report judges how you aim now: the last shots, and after a change only what came since then
+  const since = (a, n, min) => { const c = sum.undo ? a.filter((s) => s.time > sum.undo.at / 1000) : a; return (c.length >= min ? c : a).slice(-n); };
+  const study = () => analyze(since(shots, 500, 60), since(tracks, 120, 15), sum.fights, model, conf());
   const err = (q) => Math.hypot(Math.atan2(Math.sin(q.yaw - player.yaw), Math.cos(q.yaw - player.yaw)) * Math.cos(q.pitch), q.pitch - player.pitch);
   function views(now) { // everything that can be aimed at right now
     const run = ctx.getRun(), out = [];
@@ -49,7 +53,7 @@ export function init(ctx) {
   ctx.on('frame', (dt, now, state) => {
     if (state !== 'play' || ctx.isBench()) { away += dt; if (away > 600) sess = 0; return; }
     away = 0; sess += dt / 60;
-    rec.sample(now, player.yaw, player.pitch);
+    rec.sample(now, player.yaw, player.pitch, ctx.aimIn);
     if (now - last < 7.5) return; const step = Math.min(0.1, (now - last) / 1000); last = now;
     list = views(now);
     const run = ctx.getRun(), n = nearest(list);
@@ -57,7 +61,7 @@ export function init(ctx) {
     const beam = run ? ctx.beamInRun() : player.weapon === 'beam' && player.hp > 0;
     if (beam && ctx.isFiring() && n && (!run || run.sc.kind !== 'orbs' || run.sc.count === 1) && n.e < Math.max(0.2, n.q.ry * 5)) {
       const x = Math.atan2(Math.sin(n.q.yaw - player.yaw), Math.cos(n.q.yaw - player.yaw)) * Math.cos(n.q.pitch) / n.q.rx, y = (n.q.pitch - player.pitch) / n.q.ry, box = n.q.ry > n.q.rx * 1.2;
-      const r = rec.track(now, player.yaw, player.pitch, n.q, box ? Math.abs(x) < 1 && Math.abs(y) < 1 : Math.hypot(x, y) < 1, info(source(run), n.q.dist));
+      const r = rec.track(now, player.yaw, player.pitch, n.q, box ? Math.abs(x) < 1 && Math.abs(y) < 1 : Math.hypot(x, y) < 1, info(source(run), n.q.dist), ctx.aimIn);
       if (r) { tracks.push(r); if (tracks.length > MAX_T) tracks.shift(); runTracks++; dirty = true; }
     }
     // the fight: hits taken, readable movement, accuracy by distance
@@ -69,7 +73,7 @@ export function init(ctx) {
   });
   ctx.on('aimShot', (e) => {
     const now = performance.now(), run = ctx.getRun(); if (ctx.isBench()) return;
-    rec.sample(now, player.yaw, player.pitch); list = views(now);
+    rec.sample(now, player.yaw, player.pitch, ctx.aimIn); list = views(now);
     const n = nearest(list); if (!n || n.e > 0.6) return;
     const src = source(run), o = rec.shot(now, player.yaw, player.pitch, n.q, e.hit, Object.assign({ weapon: 1 }, info(src, n.q.dist)));
     shots.push(o); if (shots.length > MAX_S) shots.shift(); runShots++; dirty = true;
@@ -80,7 +84,7 @@ export function init(ctx) {
   // ------------------------------------------------------------------ keeping
   function save() {
     if (!dirty) return; dirty = false;
-    const r = analyze(shots.slice(-Math.max(150, 0)), tracks.slice(-60), null, null); // the state of today, without the model
+    const r = analyze(shots.slice(-Math.max(150, 0)), tracks.slice(-60), null, null, conf()); // the state of today, without the model
     if (r.skills.length) { const d = sum.days[today()] || (sum.days[today()] = {}); for (const s of r.skills) d[s.id] = s.v; d.acc = Math.round(r.acc * 100); const keys = Object.keys(sum.days).sort(); while (keys.length > 60) delete sum.days[keys.shift()]; }
     try { localStorage.setItem(RAW, JSON.stringify({ v: 1, s: shots.map((x) => pack(x, SHOT)), t: tracks.map((x) => pack(x, TRACK)) })); localStorage.setItem(SUM, JSON.stringify(sum)); } catch (e) { console.warn('coach data not saved', e); }
   }
@@ -88,9 +92,14 @@ export function init(ctx) {
   addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   // one line for the results screen, from this run only
+  let tipFix = null;
   ctx.coachTip = () => {
-    try { const r = analyze(runShots >= MIN_SHOTS ? shots.slice(-runShots) : [], runTracks >= MIN_TRACK ? tracks.slice(-runTracks) : [], null, null), f = r.findings[0]; return f ? `${f.title}. ${f.fix}` : ''; } catch (e) { console.error('coach', e); return ''; }
+    tipFix = null;
+    try { const r = analyze(runShots >= 25 ? shots.slice(-runShots) : [], runTracks >= MIN_TRACK ? tracks.slice(-runTracks) : [], null, null, conf(), 25), f = r.findings[0]; if (f && f.set && !sum.undo) tipFix = f; return f ? tipFix ? f.short || `${f.title}. ${f.why}` : `${f.title}. ${f.fix}` : ''; } catch (e) { console.error('coach', e); return ''; }
   };
+  // the same fix as in the report, right on the results screen
+  ctx.on('resultsShown', () => { const b = $('resFix'); b.classList.toggle('hidden', !tipFix); if (tipFix) { b.textContent = setText(tipFix.set); b.disabled = false; } });
+  $('resFix').addEventListener('click', () => { if (!tipFix) return; trySet(tipFix.set); tipFix = null; const b = $('resFix'); b.disabled = true; b.textContent = 'DONE. UNDO IN AI COACH'; });
 
   // ------------------------------------------------------------------ the model
   function learn() {
@@ -121,16 +130,29 @@ export function init(ctx) {
   const play = (ids, name) => learn().then(() => { const l = ids.filter((i) => scen(i)); if (l.length) ctx.training.playList(name, l); });
 
   // ------------------------------------------------------------------ sensitivity suggestion (only ever on request, with undo)
-  const SENS = [['touch', 'sTouch'], ['gyroScale', 'sGyroScale'], ['mouse', 'sMouse']];
-  function setSens(v) { for (const [k, id] of SENS) { S[k] = v[k]; const el = $(id); if (el) { el.value = v[k]; const o = el.parentElement.querySelector('output'); if (o) o.textContent = v[k]; } ctx.emit('setting', k, v[k]); } ctx.saveSettings(); }
-  function trySens(k) { const old = {}, nw = {}; for (const [n] of SENS) { old[n] = S[n]; nw[n] = Math.round(S[n] * k * 1000) / 1000; } if (!sum.undo) sum.undo = { v: old, at: Date.now(), n: shots.length }; setSens(nw); store(); ctx.ui.toast(`Sensitivity ${k < 1 ? '−' : '+'}${Math.round(Math.abs(1 - k) * 100)}%`); render(); }
+  const INPUT = { touch: 'sTouch', gyroScale: 'sGyroScale', mouse: 'sMouse', steady: 'sSteady', steadySwipe: 'sSteadySwipe', steadyTap: 'sSteadyTap' };
+  const NAME = { touch: 'Touch speed', gyroScale: 'Gyro sensitivity', mouse: 'Mouse sensitivity', steady: 'Steady aim', steadySwipe: 'Quiet gyro while swiping', steadyTap: 'Absorb taps' };
+  const show = (v) => (v === true ? 'on' : v === false ? 'off' : v), setText = (set) => 'SET ' + Object.keys(set).filter((k) => set[k] !== S[k]).map((k) => `${NAME[k]} ${typeof set[k] === 'boolean' ? show(set[k]) : `${S[k]}\u00a0→\u00a0${set[k]}`}`).join(', ').toUpperCase();
+  function put(v) { for (const k in v) { S[k] = v[k]; const el = $(INPUT[k]); if (el) { if (typeof v[k] === 'boolean') el.checked = v[k]; else { el.value = v[k]; const o = el.parentElement.querySelector('output'); if (o) o.textContent = v[k]; } } ctx.emit('setting', k, v[k]); } ctx.saveSettings(); }
+  function trySet(nw) { save(); const old = {}; for (const k in nw) old[k] = S[k]; sum.undo = { v: Object.assign(old, sum.undo ? sum.undo.v : null), at: Date.now() }; put(nw); store(); report = null; }
+  function trySens(k) { const nw = {}; for (const n of ['touch', 'gyroScale', 'mouse']) nw[n] = Math.round(S[n] * k * 1000) / 1000; trySet(nw); ctx.ui.toast(`Sensitivity ${k < 1 ? '−' : '+'}${Math.round(Math.abs(1 - k) * 100)}%`); render(); }
+  // did the change help? the shots since then against as many from before
+  function trial() {
+    const at = sum.undo.at / 1000, a = shots.filter((s) => s.time > at), b = shots.filter((s) => s.time <= at).slice(-Math.max(60, a.length)), v = sum.undo.v, what = Object.keys(v).filter((k) => v[k] !== S[k] && (k !== 'mouse' || !('touch' in v))).map((k) => `${NAME[k]} ${show(v[k])} → ${show(S[k])}`).join(', ');
+    let t = `You are trying: <b>${what || 'the old values again'}</b>. `;
+    if (a.length < 30 || b.length < 30) return t + `${30 - Math.min(30, a.length)} more shots and I can compare it with before.`;
+    const hit = (x) => x.filter((s) => s.hit).length / x.length, A = hit(a), B = hit(b), se = Math.sqrt(A * (1 - A) / a.length + B * (1 - B) / b.length) || 0.01, w = (x) => { const q = x.filter((s) => s.inp && s.wob > 0); return q.length >= 15 ? quant(q.map((s) => s.wob), 0.5) : null; }, wa = w(a), wb = w(b);
+    t += `Hits ${pc(B)} before, ${pc(A)} since then (${a.length} shots).`; if (wa !== null && wb !== null) t += ` Floating after the landing: ${wb.toFixed(1)}° before, ${wa.toFixed(1)}° now.`;
+    const calm = wa !== null && wb !== null && wa < wb * 0.75;
+    return t + (A - B > 1.6 * se || (calm && A > B - se) ? ' <b>It helps. Keep it.</b>' : B - A > 1.6 * se ? ' <b>It makes you worse. Undo it.</b>' : ' No clear difference yet.');
+  }
   const store = () => { try { localStorage.setItem(SUM, JSON.stringify(sum)); } catch (e) { /* full */ } };
 
   // ------------------------------------------------------------------ the report
   const root = $('tCoach'); let picked = null, open = false;
   ctx.on('tabOpen', (t) => { open = t === 'tCoach'; if (open) refresh(); });
   ctx.on('menuOpen', () => { if (open) refresh(); });
-  function refresh() { report = analyze(shots, tracks, sum.fights, model); render(); if (shots.length >= MIN_SHOTS && !(model && Math.abs(modelN - total()) < 15)) { render('learning'); setTimeout(() => learn().then(() => { report = analyze(shots, tracks, sum.fights, model); if (open) render(); }), 60); } }
+  function refresh() { report = study(); render(); if (shots.length >= MIN_SHOTS && !(model && Math.abs(modelN - total()) < 15)) { render('learning'); setTimeout(() => learn().then(() => { report = study(); if (open) render(); }), 60); } }
 
   function headline(r) {
     const s = r.skills.slice().sort((a, b) => b.v - a.v), f = r.findings;
@@ -153,6 +175,10 @@ export function init(ctx) {
     const T = (x, y, t, a) => `<text x="${x}" y="${y}" text-anchor="${a}">${t}</text>`;
     return `<svg viewBox="0 0 260 208" class="cMap">${s}${T(130, 8, 'up', 'middle')}${T(130, 206, 'down', 'middle')}${T(32, 108, 'left', 'end')}${T(228, 108, 'right', 'start')}</svg>`;
   }
+  function hands(l) { // what the hands do against what reaches the screen
+    const max = Math.max(0.5, l.gyro, l.thumb, l.wob), f = (v) => v.toFixed(1) + '°', cut = l.raw > 0.3 ? 1 - l.wob / l.raw : 0;
+    return bar(l.gyro, max, MISS, 'Gyro', f(l.gyro)) + bar(l.thumb, max, MISS, 'Thumb', f(l.thumb)) + bar(l.wob, max, HIT, 'Crosshair', f(l.wob)) + `<p class="cLeg"><span>${S.steady > 0 && cut > 0.1 ? `Steady aim ${S.steady} takes out ${pc(cut)} of the shake. ` : ''}${l.wob < 0.3 ? 'Your crosshair stands still when you shoot.' : 'The lower the last bar, the more your aim stands.'}</span></p>`;
+  }
   function anatomy(a) {
     const max = Math.max(...[a.hit, a.miss].map((s) => s.react + s.move + s.settle), 1), C = ['#5b6b79', '#1fa7b5', '#0f6f7a'];
     const row = (n, s) => (s.n ? `<div class="cRow"><span>${n}</span><i>${[s.react, s.move, s.settle].map((v, k) => (v > 0 ? `<b style="flex:0 0 calc(${(v / max * 100).toFixed(1)}% - 2px);background:${C[k]}">${v / max > 0.1 ? Math.round(v) : ''}</b>` : '')).join('')}</i></div>` : '');
@@ -174,7 +200,7 @@ export function init(ctx) {
   const box = (title, sub, html) => `<div class="cBox"><h4>${title}</h4>${sub ? `<small>${sub}</small>` : ''}${html}</div>`;
 
   function render(status) {
-    const r = report || (report = analyze(shots, tracks, sum.fights, model)), need = shots.length < MIN_SHOTS && tracks.length < MIN_TRACK, C = r.charts, sc = document.getElementById('menu').scrollTop;
+    const r = report || (report = study()), need = shots.length < MIN_SHOTS && tracks.length < MIN_TRACK, C = r.charts, sc = document.getElementById('menu').scrollTop;
     const secs = Math.round(tracks.length * 1.6);
     const state = status === 'learning' ? 'Learning from your shots …' : r.model ? (r.model.ok ? `Model trained on ${r.model.n} of your shots. On shots it had not seen it ranks a hit above a miss ${pc(r.model.auc)} of the time (50% = guessing).` : `Model trained on ${r.model.n} shots, but your misses follow no pattern it can predict yet. The findings below come from direct measurements.`) : '';
     let h = `<div class="cTop"><div><h3>AI AIM COACH</h3><p class="cHead">${need ? 'Play a few drills or duels. I watch how your aim moves around every shot and learn what makes <b>you</b> hit or miss.' : headline(r)}</p><p class="cNote">${shots.length} shots and ${secs} s of tracking analysed. ${state} Runs on this device, nothing is sent anywhere.</p></div></div>`;
@@ -186,11 +212,12 @@ export function init(ctx) {
     const plan = []; for (const f of r.findings.slice(0, 4)) for (const d of f.drills) if (d !== 'coach' && d !== 'duel' && !plan.includes(d) && plan.length < 3) { plan.push(d); break; }
     if (!plan.length) plan.push('wall', 'smooth'); const ids = ['sixer', ...plan.filter((d) => d !== 'sixer'), 'coach'];
     h += `<div class="row cGo"><button class="big half" data-play="${ids.join(',')}" data-name="Coach plan">TODAY'S PLAN<small>${ids.map((i) => scen(i).name).join(' · ')}</small></button><button class="big half alt" data-play="coach" data-name="AI Drill">AI DRILL<small>targets placed where you miss</small></button></div>`;
-    if (sum.undo) h += `<div class="cUndo">You are trying a new sensitivity (${sum.undo.v.touch} → ${S.touch}). <button data-undo>UNDO</button><button data-keep>KEEP IT</button></div>`;
-    h += `<div class="cCards">${r.findings.slice(0, 6).map((f, i) => `<div class="cCard${i < 3 ? ' lead' : ''}"><h4><span>${i + 1}</span>${f.title}</h4><p>${f.why}</p><p class="fix">${f.fix}</p><div class="cFoot"><small>${f.conf} · worth up to about ${Math.max(1, Math.round(f.gain * 100))}% more hits</small><div>${f.sens && Math.abs(1 - f.sens) > 0.015 && !sum.undo ? `<button data-sens="${f.sens}">TRY ${f.sens < 1 ? '−' : '+'}${Math.round(Math.abs(1 - f.sens) * 100)}% SENS</button>` : ''}${f.drills.filter((d) => scen(d)).slice(0, 2).map((d) => `<button class="go" data-play="${d}" data-name="${scen(d).name}">${scen(d).name}</button>`).join('')}</div></div></div>`).join('') || '<div class="cCard"><h4>No clear mistake found</h4><p>Your numbers are even in every direction and situation I can measure. Keep playing: small habits show up with more shots.</p></div>'}</div>`;
+    if (sum.undo) h += `<div class="cUndo"><span>${trial()}</span><button data-undo>UNDO</button><button data-keep>KEEP IT</button></div>`;
+    h += `<div class="cCards">${r.findings.slice(0, 6).map((f, i) => `<div class="cCard${i < 3 ? ' lead' : ''}"><h4><span>${i + 1}</span>${f.title}</h4><p>${f.why}</p><p class="fix">${f.fix}</p><div class="cFoot"><small>${f.conf} · worth up to about ${Math.max(1, Math.round(f.gain * 100))}% more hits</small><div>${f.set && !sum.undo ? `<button data-set='${JSON.stringify(f.set)}'>${setText(f.set)}</button>` : ''}${f.sens && Math.abs(1 - f.sens) > 0.015 && !sum.undo ? `<button data-sens="${f.sens}">TRY ${f.sens < 1 ? '−' : '+'}${Math.round(Math.abs(1 - f.sens) * 100)}% SENS</button>` : ''}${f.drills.filter((d) => scen(d)).slice(0, 2).map((d) => `<button class="go" data-play="${d}" data-name="${scen(d).name}">${scen(d).name}</button>`).join('')}</div></div></div>`).join('') || '<div class="cCard"><h4>No clear mistake found</h4><p>Your numbers are even in every direction and situation I can measure. Keep playing: small habits show up with more shots.</p></div>'}</div>`;
     h += `<p class="label full">Skills</p><div class="cSkills">${r.skills.map((s) => { const [sv, d] = spark(s.id); return `<div><span>${s.name}<small>${s.t}</small></span><i class="mtr"><b style="width:${s.v}%"></b></i><em>${s.v}</em>${sv}<u>${Math.abs(d) >= 3 ? (d > 0 ? '▲ ' : '▼ ') + Math.abs(d) : ''}</u></div>`; }).join('')}</div>`;
     h += '<p class="label full">In detail</p><div class="cGrid">';
     if (C.map) h += box('Flick map', 'Hit rate by direction and distance. Brighter = more hits. Tap a field.', flickMap(C.map) + `<p class="cLeg" id="cMapT">${mapText(C)}</p>`);
+    if (r.land) h += box('Your hands and your crosshair', `Back and forth between landing and shot, last ${r.land.n} flicks`, hands(r.land));
     if (C.landing) h += box('Where your first movement ends', 'Every flick turned so that it points to the right', landing(C.landing));
     if (C.anatomy) h += box('Anatomy of a shot', '', anatomy(C.anatomy));
     if (C.whatIf && C.whatIf.length) h += box('What would change your result', 'The model replays your own shots with one thing different', whatIf(C.whatIf));
@@ -204,11 +231,12 @@ export function init(ctx) {
   function mapText(C) { if (!picked) { const w = C.oct.filter((o) => o.n >= 8).sort((a, b) => a.hit - b.hit)[0]; return w ? `<span>Lowest: ${w.name}, ${pc(w.hit)} of ${w.n} shots</span>` : '<span>Outlined fields have too few shots</span>'; } const [o, k] = picked.split(',').map(Number), c = C.map[o][k]; return `<span>${DIRS[o]}, ${['short (2-10°)', 'medium (10-25°)', 'long (25°+)'][k]}: ${c.n ? `${pc(c.hit)} of ${c.n} shots, ${Math.round(c.time)} ms` : 'no shots yet'}</span>`; }
   function bind() {
     root.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => play(b.dataset.play.split(','), b.dataset.name)));
+    root.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { trySet(JSON.parse(b.dataset.set)); ctx.ui.toast('Set. Play a drill, then I compare it with before.'); render(); }));
     root.querySelectorAll('[data-sens]').forEach((b) => b.addEventListener('click', () => trySens(+b.dataset.sens)));
     root.querySelectorAll('.cMap path').forEach((p) => p.addEventListener('click', () => { picked = picked === p.dataset.c ? null : p.dataset.c; render(); }));
     const q = (s, f) => { const e = root.querySelector(s); if (e) e.addEventListener('click', f); };
-    q('[data-undo]', () => { setSens(sum.undo.v); sum.undo = null; store(); ctx.ui.toast('Old sensitivity restored'); render(); });
-    q('[data-keep]', () => { sum.undo = null; store(); render(); });
+    q('[data-undo]', () => { put(sum.undo.v); sum.undo = null; store(); report = null; ctx.ui.toast('Old settings restored'); render(); });
+    q('[data-keep]', () => { sum.undo = null; store(); report = null; render(); });
     q('[data-reset]', (e) => { if (e.target.dataset.arm) { shots = []; tracks = []; sum.days = {}; sum.fights = FIGHT0(); model = null; modelN = -1; report = null; rec.reset(); dirty = true; save(); refresh(); } else { e.target.dataset.arm = 1; e.target.textContent = 'TAP AGAIN TO DELETE THE COACH DATA (SETTINGS AND SCORES STAY)'; } });
     const pv = root.querySelector('#cPace'); if (pv) pv.addEventListener('pointermove', (e) => { const b = pv.getBoundingClientRect(), d = Math.max(-120, Math.min(160, Math.round((((e.clientX - b.left) / b.width * 260 - 14) / 232 * 280 - 120) / 20) * 20)), c = report.charts.pace.find((x) => x.d === d), n = report.charts.pace.find((x) => x.d === 0); if (c) root.querySelector('#cPaceT').textContent = d === 0 ? `Now: ${pc(c.p)} hits` : `${Math.abs(d)} ms ${d > 0 ? 'later' : 'sooner'}: ${pc(c.p)} hits, ${c.rate >= n.rate ? '+' : '−'}${pc(Math.abs(c.rate / n.rate - 1))} hits per second`; });
   }
